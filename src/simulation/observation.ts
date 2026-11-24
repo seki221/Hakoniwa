@@ -1,0 +1,126 @@
+import type { CreatureBehaviorState, CreatureState } from '../types/creature';
+import type { WorldState } from '../types/world';
+import type { WorldTime } from '../types/WorldTime';
+import { shouldForceRest, shouldKeepResting } from './systems/fatigue';
+import { SEEK_FOOD_SATIETY } from './systems/foodSeeking';
+import { SEEK_WATER_THIRST } from './systems/waterSeeking';
+
+export const BEHAVIOR_LABELS: Record<CreatureBehaviorState, string> = {
+  WANDERING: '散策',
+  HEADING_TO_WATER: '水場へ移動',
+  DRINKING: '飲水',
+  HEADING_TO_FOOD: '食料へ移動',
+  EATING: '食事',
+  RESTING: '休息',
+};
+
+export const formatWorldTime = (time: WorldTime): string =>
+  `${time.day + 1}日目 ${String(time.hour).padStart(2, '0')}:${String(time.minute).padStart(2, '0')}`;
+
+export type ObservedCreature = { key: string; creature: CreatureState };
+export type ObservationEvent = {
+  id: number;
+  kind: 'BIRTH' | 'DEATH';
+  time: WorldTime;
+  subject: ObservedCreature;
+  parentKeys: string[];
+};
+
+export type ObservationSnapshot = {
+  world: WorldState;
+  creatures: ObservedCreature[];
+  events: ObservationEvent[];
+  births: number;
+  deaths: number;
+};
+
+/** Observation stays outside WorldState: no changes to save data or simulation rules. */
+export function createWorldObserver(initialWorld: WorldState) {
+  let serial = 0;
+  let eventSerial = 0;
+  let births = 0;
+  let deaths = 0;
+  let events: ObservationEvent[] = [];
+  const active = new Map<string, ObservedCreature>();
+  const listeners = new Set<() => void>();
+  const observe = (creature: CreatureState): ObservedCreature => ({
+    key: `${creature.id}:${++serial}`,
+    creature,
+  });
+  initialWorld.creatures.forEach((creature) => active.set(creature.id, observe(creature)));
+  let lastPublishedAt = initialWorld.time.elapsedSeconds;
+  let snapshot: ObservationSnapshot = {
+    world: initialWorld, creatures: [...active.values()], events, births, deaths,
+  };
+
+  return {
+    subscribe(listener: () => void) {
+      listeners.add(listener);
+      return () => { listeners.delete(listener); };
+    },
+    getSnapshot: () => snapshot,
+    getKey: (id: string) => active.get(id)?.key ?? null,
+    record(world: WorldState) {
+      const nextIds = new Set(world.creatures.map((creature) => creature.id));
+      const additions: ObservationEvent[] = [];
+      for (const [id, subject] of active) {
+        if (nextIds.has(id)) continue;
+        additions.push({ id: ++eventSerial, kind: 'DEATH', time: world.time, subject, parentKeys: [] });
+        active.delete(id);
+        deaths += 1;
+      }
+      for (const creature of world.creatures) {
+        const existing = active.get(creature.id);
+        if (existing) {
+          active.set(creature.id, { ...existing, creature });
+        } else {
+          const subject = observe(creature);
+          const parentKeys = creature.parentIds.flatMap((id) => {
+            const parent = active.get(id);
+            return parent ? [parent.key] : [];
+          });
+          active.set(creature.id, subject);
+          additions.push({ id: ++eventSerial, kind: 'BIRTH', time: world.time, subject, parentKeys });
+          births += 1;
+        }
+      }
+      if (additions.length) events = [...additions.reverse(), ...events].slice(0, 100);
+      // Status text needs a few updates per second, rather than a DOM render per frame.
+      if (!additions.length && world.time.elapsedSeconds - lastPublishedAt < 0.25) return;
+      lastPublishedAt = world.time.elapsedSeconds;
+      snapshot = { world, creatures: [...active.values()], events, births, deaths };
+      listeners.forEach((listener) => listener());
+    },
+  };
+}
+
+export type WorldObserver = ReturnType<typeof createWorldObserver>;
+export type InspectionSelection = { key: string; pinned: boolean };
+
+export function describeCreatureBehavior(creature: CreatureState): string {
+  if (creature.state === 'RESTING') {
+    if (creature.thirst >= SEEK_WATER_THIRST) {
+      return '水を必要としていますが、疲労処理で休息に切り替わっています。目標が解除される現行挙動です。';
+    }
+    return shouldForceRest(creature) || shouldKeepResting(creature)
+      ? '疲労による休息。スタミナが回復終了の基準に達するまで待機します。'
+      : '休息状態の終了待ち。次の更新で行動を再判定します。';
+  }
+  if (creature.state === 'HEADING_TO_WATER' || creature.state === 'DRINKING') {
+    return creature.state === 'DRINKING'
+      ? '水場に到着し、渇きが0になるまで飲水しています。'
+      : '渇き、または継続中の飲水目標により水場へ向かっています。';
+  }
+  if (creature.state === 'EATING' || creature.state === 'HEADING_TO_FOOD') {
+    return creature.hunger > SEEK_FOOD_SATIETY
+      ? '満腹度は探索基準を上回っていますが、食事状態の継続条件により食料を探し続ける現行挙動です。'
+      : '満腹度の低下、または継続中の食事目標により食料を求めています。';
+  }
+  if (creature.thirst >= SEEK_WATER_THIRST) {
+    return '水を必要としていますが目標は未確定です。利用可能な水場がない場合も散策に戻ります。';
+  }
+  if (creature.hunger <= SEEK_FOOD_SATIETY) return '食料を必要としていますが、目標は未確定です。';
+  return creature.wanderDirection.lengthSq() === 0
+    ? '散策に組み込まれた短い立ち止まり。疲労休息とは別です。'
+    : '緊急の資源目標がなく、ランダムに散策しています。';
+}

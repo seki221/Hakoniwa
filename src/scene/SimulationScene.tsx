@@ -8,16 +8,18 @@ import PlantFoodLayer from '../components/PlantFoodLayer';
 
 type SimulationSceneProps = {
   world: WorldState;
+  onCreatureHover: (id: string | null) => void;
+  onCreatureSelect: (id: string) => void;
 };
 
-export default function SimulationScene({ world }: SimulationSceneProps) {
+export default function SimulationScene({ world, onCreatureHover, onCreatureSelect }: SimulationSceneProps) {
   return (
     <>
       <AnimatedSky time={world.time} />
       <WeatherCloudLayer weather={world.weather} />
       <GrassLayer grassBlades={world.grassBlades} />
       <PlantFoodLayer plantFoods={world.plantFoods} />
-      <CreatureLayer creatures={world.creatures} />
+      <CreatureLayer creatures={world.creatures} onHover={onCreatureHover} onSelect={onCreatureSelect} />
       <WaterSourceLayer waterBasins={world.waterBasins} waterSources={world.waterSources} />
     </>
   );

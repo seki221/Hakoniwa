@@ -14,6 +14,9 @@ import { loadOrCreateWorld, saveWorld } from './lib/worldPersistence';
 import { createInitialWorld } from './simulation/createInitialWorld';
 import { stepWorld } from './simulation/stepWorld';
 import type { WorldState } from './types/world';
+import ObservationHud from './components/ObservationHud';
+import CreatureInspector, { CreatureInspectorPanel } from './components/CreatureInspector';
+import { createWorldObserver, type InspectionSelection, type WorldObserver } from './simulation/observation';
 
 const SAVE_INTERVAL_MILLISECONDS = 30_000;
 
@@ -21,23 +24,31 @@ type WorldSceneProps = {
   initialWorld: WorldState;
   worldId: number;
   onSaveStatusChange: (status: ConnectionStatus, errorMessage?: string) => void;
+  observer: WorldObserver;
+  selection: InspectionSelection | null;
+  onHover: (id: string | null) => void;
+  onSelect: (id: string) => void;
+  onPin: () => void;
+  onClose: () => void;
+  onEnter: () => void;
+  onLeave: () => void;
 };
 
 function WorldScene({
   initialWorld,
   worldId,
   onSaveStatusChange,
+  observer, selection, onHover, onSelect, onPin, onClose, onEnter, onLeave,
 }: WorldSceneProps) {
   const [world, setWorld] = useState(initialWorld);
   const currentWorld = useRef(initialWorld);
   const saveInProgress = useRef(false);
 
   useFrame((_, delta) => {
-    setWorld((previousWorld) => {
-      const nextWorld = stepWorld(previousWorld, delta);
-      currentWorld.current = nextWorld;
-      return nextWorld;
-    });
+    const nextWorld = stepWorld(currentWorld.current, delta);
+    currentWorld.current = nextWorld;
+    observer.record(nextWorld);
+    setWorld(nextWorld);
   });
 
   useEffect(() => {
@@ -74,7 +85,9 @@ function WorldScene({
       <Physics gravity={[0, -9.81, 0]}>
         <Field waterBasins={world.waterBasins} />
       </Physics>
-      <SimulationScene world={world} />
+      <SimulationScene world={world} onCreatureHover={onHover} onCreatureSelect={onSelect} />
+      {selection && <CreatureInspector creatures={world.creatures} observer={observer} selection={selection}
+        onPin={onPin} onClose={onClose} onEnter={onEnter} onLeave={onLeave} />}
     </>
   );
 }
@@ -83,7 +96,10 @@ export default function World() {
   const [loadedWorld, setLoadedWorld] = useState<{
     id: number;
     state: WorldState;
+    observer: WorldObserver;
   } | null>(null);
+  const [selection, setSelection] = useState<InspectionSelection | null>(null);
+  const hoverTimeout = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [connectionStatus, setConnectionStatus] =
     useState<ConnectionStatus>('CONNECTING');
   const [connectionError, setConnectionError] = useState<string>();
@@ -97,7 +113,7 @@ export default function World() {
         const loaded = await loadOrCreateWorld(user, createInitialWorld);
 
         if (isActive) {
-          setLoadedWorld({ id: loaded.worldId, state: loaded.world });
+          setLoadedWorld({ id: loaded.worldId, state: loaded.world, observer: createWorldObserver(loaded.world) });
           setConnectionStatus('READY');
         }
       } catch (error) {
@@ -124,11 +140,48 @@ export default function World() {
     [],
   );
 
+  const cancelHoverClose = useCallback(() => {
+    if (hoverTimeout.current !== null) clearTimeout(hoverTimeout.current);
+  }, []);
+  const closeInspector = useCallback(() => {
+    cancelHoverClose();
+    setSelection(null);
+  }, [cancelHoverClose]);
+  const leaveInspector = useCallback(() => {
+    cancelHoverClose();
+    hoverTimeout.current = setTimeout(() => setSelection((previous) => previous?.pinned ? previous : null), 180);
+  }, [cancelHoverClose]);
+  const hoverCreature = useCallback((id: string | null) => {
+    if (id === null) { leaveInspector(); return; }
+    cancelHoverClose();
+    const key = loadedWorld?.observer.getKey(id);
+    if (key) setSelection((previous) => previous?.pinned ? previous : { key, pinned: false });
+  }, [cancelHoverClose, leaveInspector, loadedWorld]);
+  const selectKey = useCallback((key: string) => {
+    cancelHoverClose();
+    setSelection({ key, pinned: true });
+  }, [cancelHoverClose]);
+  const selectCreature = useCallback((id: string) => {
+    const key = loadedWorld?.observer.getKey(id);
+    if (key) selectKey(key);
+  }, [loadedWorld, selectKey]);
+  const pinInspector = useCallback(() => {
+    cancelHoverClose();
+    setSelection((previous) => previous ? { ...previous, pinned: !previous.pinned } : null);
+  }, [cancelHoverClose]);
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => { if (event.key === 'Escape') closeInspector(); };
+    window.addEventListener('keydown', onKeyDown);
+    return () => { window.removeEventListener('keydown', onKeyDown); cancelHoverClose(); };
+  }, [cancelHoverClose, closeInspector]);
+
   return (
     <div className="world-shell">
       {loadedWorld && (
         <Canvas
           shadows
+          onPointerMissed={closeInspector}
           style={{ display: 'block' }}
           camera={{
             position: [5, 5, 5],
@@ -141,13 +194,21 @@ export default function World() {
             initialWorld={loadedWorld.state}
             worldId={loadedWorld.id}
             onSaveStatusChange={handleSaveStatusChange}
+            observer={loadedWorld.observer} selection={selection}
+            onHover={hoverCreature} onSelect={selectCreature} onPin={pinInspector} onClose={closeInspector}
+            onEnter={cancelHoverClose} onLeave={leaveInspector}
           />
         </Canvas>
       )}
-      <ConnectionOverlay
-        status={connectionStatus}
-        errorMessage={connectionError}
-      />
+      {loadedWorld ? (
+        <ObservationHud observer={loadedWorld.observer} status={connectionStatus} errorMessage={connectionError} onSelect={selectKey} />
+      ) : <ConnectionOverlay status={connectionStatus} errorMessage={connectionError} />}
+      {loadedWorld && selection?.pinned && (
+        <div className="creature-inspector-pinned">
+          <CreatureInspectorPanel observer={loadedWorld.observer} selection={selection} onPin={pinInspector}
+            onClose={closeInspector} onEnter={cancelHoverClose} onLeave={leaveInspector} />
+        </div>
+      )}
     </div>
   );
 }

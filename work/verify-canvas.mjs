@@ -1,0 +1,154 @@
+// Run with PLAYWRIGHT_MODULE_PATH pointing at Playwright if it is not installed locally.
+// Supabase and remote textures are intercepted: this test never writes to the real DB.
+import assert from 'node:assert/strict';
+import { mkdtemp } from 'node:fs/promises';
+import { pathToFileURL } from 'node:url';
+import { rolldown } from 'rolldown';
+import { PerspectiveCamera, Vector3 } from 'three';
+
+const root = process.cwd();
+const artifacts = await mkdtemp('/private/tmp/hakoniwa-observation-');
+const bundle = await rolldown({
+  input: 'observation-test', platform: 'node',
+  plugins: [{
+    name: 'observation-test',
+    resolveId(id) { if (id === 'observation-test') return '\0observation-test'; },
+    load(id) {
+      if (id === '\0observation-test') return `
+        export { createInitialWorld } from '${root}/src/simulation/createInitialWorld.ts';
+        export { createWorldObserver, describeCreatureBehavior } from '${root}/src/simulation/observation.ts';
+        export { getTerrainHeightAtPosition } from '${root}/src/simulation/systems/environment.ts';
+      `;
+    },
+  }],
+});
+await bundle.write({ file: `${artifacts}/model.mjs`, format: 'esm' });
+await bundle.close();
+const { createInitialWorld, createWorldObserver, describeCreatureBehavior, getTerrainHeightAtPosition } =
+  await import(pathToFileURL(`${artifacts}/model.mjs`));
+
+const initial = createInitialWorld();
+const observer = createWorldObserver(initial);
+assert.equal(observer.getSnapshot().births, 0, 'initial population is not a birth event');
+const first = initial.creatures[0];
+const originalKey = observer.getKey(first.id);
+const nextWorld = (creatures, elapsedSeconds) => ({ ...initial, creatures, time: { ...initial.time, elapsedSeconds } });
+let notifications = 0;
+const unsubscribe = observer.subscribe(() => { notifications += 1; });
+observer.record(nextWorld(initial.creatures, 0.1));
+assert.equal(notifications, 0, 'DOM snapshots are throttled');
+observer.record(nextWorld(initial.creatures.slice(1), 0.11));
+assert.equal(observer.getSnapshot().deaths, 1, 'death event publishes immediately');
+observer.record(nextWorld([...initial.creatures.slice(1), { ...first, generation: 1, parentIds: [initial.creatures[1].id] }], 0.12));
+assert.notEqual(observer.getKey(first.id), originalKey, 'reused simulation ID gets a distinct observation identity');
+assert.equal(observer.getSnapshot().births, 1);
+assert.equal(observer.getSnapshot().events[0].parentKeys[0], observer.getKey(initial.creatures[1].id));
+for (let i = 0; i < 60; i += 1) {
+  observer.record(nextWorld(initial.creatures.slice(1), i + 1));
+  observer.record(nextWorld(initial.creatures, i + 1.1));
+}
+assert.equal(observer.getSnapshot().events.length, 100, 'history stays bounded');
+assert.equal(observer.getSnapshot().births, 61);
+assert.equal(observer.getSnapshot().deaths, 61);
+unsubscribe();
+assert.match(describeCreatureBehavior({ ...first, state: 'RESTING', thirst: 20 }), /目標が解除/);
+assert.match(describeCreatureBehavior({ ...first, state: 'EATING', hunger: 100 }), /探し続ける/);
+assert.match(describeCreatureBehavior({ ...first, state: 'WANDERING', thirst: 0, wanderDirection: new first.position.constructor() }), /立ち止まり/);
+
+const { chromium } = await import(process.env.PLAYWRIGHT_MODULE_PATH || 'playwright');
+const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH, headless: true, args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
+try {
+  const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+  const errors = [];
+  const page = await context.newPage();
+  page.on('pageerror', (error) => errors.push(error.message));
+  // A reproducible visual fixture, including one death, loaded through the real read path.
+  const fixture = createInitialWorld();
+  fixture.waterBasins = [];
+  fixture.waterSources = [];
+  fixture.creatures = fixture.creatures.map((creature, index) => {
+    const x = index ? 5 + (index % 5) * 2 : 0;
+    const z = index ? -8 + Math.floor(index / 5) * 2 : 0;
+    return { ...creature, position: new creature.position.constructor(x, getTerrainHeightAtPosition(x, z, []) + 0.62, z),
+      velocity: new creature.velocity.constructor(), wanderDirection: new creature.wanderDirection.constructor(),
+      wanderTimer: 9999, reproductionTimer: 9999, age: index === 19 ? creature.lifeExpectancy - 0.6 : creature.age };
+  });
+  const stored = JSON.parse(JSON.stringify(fixture));
+  const user = { id: '00000000-0000-4000-8000-000000000001', aud: 'authenticated', role: 'authenticated', is_anonymous: true };
+  const jwt = [Buffer.from('{}').toString('base64url'), Buffer.from(JSON.stringify({ sub: user.id, exp: Math.floor(Date.now() / 1000) + 3600 })).toString('base64url'), 'test'].join('.');
+  const requests = [];
+  await context.route('**/*', async (route) => {
+    const request = route.request();
+    const url = new URL(request.url());
+    if (url.hostname.endsWith('.supabase.co')) {
+      requests.push({ method: request.method(), path: url.pathname });
+      let result = null;
+      if (url.pathname === '/auth/v1/signup') result = { access_token: jwt, token_type: 'bearer', expires_in: 3600, refresh_token: 'test-refresh', user };
+      else if (url.pathname === '/rest/v1/worlds') result = { id: 1 };
+      else if (url.pathname === '/rest/v1/world_snapshots') result = url.searchParams.get('select') === 'state' ? { state: stored } : [];
+      return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(result) });
+    }
+    if (url.hostname !== '127.0.0.1' && url.hostname !== 'localhost') {
+      if (url.pathname.endsWith('.png')) return route.fulfill({ status: 200, contentType: 'image/png', body: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScLbtAAAAABJRU5ErkJggg==', 'base64') });
+      return route.abort();
+    }
+    return route.continue();
+  });
+  await page.goto(process.env.BASE_URL || 'http://127.0.0.1:5173/');
+  await page.locator('.observation-hud').waitFor();
+  await page.locator('.observation-hud').getByText('死亡 1', { exact: false }).waitFor();
+  assert.equal(await page.locator('canvas').count(), 1);
+  await page.evaluate(() => {
+    window.testCanvasWheels = 0;
+    document.querySelector('canvas').addEventListener('wheel', () => { window.testCanvasWheels += 1; });
+  });
+  const camera = new PerspectiveCamera(50, 1280 / 800, 0.1, 2000);
+  camera.position.set(5, 5, 5); camera.lookAt(0, 0, 0); camera.updateMatrixWorld();
+  const v = fixture.creatures[0].position;
+  const p = new Vector3(v.x, v.y, v.z).project(camera);
+  await page.mouse.move((p.x + 1) * 640, (1 - p.y) * 400);
+  await page.locator('.creature-inspector').waitFor();
+  assert.match(await page.locator('.creature-inspector').innerText(), /短い立ち止まり/);
+  const hoverBounds = await page.locator('.creature-inspector').boundingBox();
+  const hudBounds = await page.locator('.observation-hud').boundingBox();
+  assert.ok(hoverBounds.x + hoverBounds.width <= hudBounds.x, 'desktop hover popup avoids the HUD');
+  await page.screenshot({ path: `${artifacts}/hover.png` });
+  await page.mouse.move(10, 790);
+  await page.locator('.creature-inspector').waitFor({ state: 'hidden' });
+  await page.mouse.move((p.x + 1) * 640, (1 - p.y) * 400);
+  await page.locator('.creature-inspector').waitFor();
+  await page.mouse.click((p.x + 1) * 640, (1 - p.y) * 400);
+  const panel = page.locator('.creature-inspector-pinned');
+  await panel.waitFor();
+  for (const summary of await panel.locator('summary').all()) await summary.click();
+  const scroll = panel.locator('.creature-inspector__body');
+  await scroll.hover();
+  await page.mouse.wheel(0, 700);
+  await page.waitForFunction(() => document.querySelector('.creature-inspector__body').scrollTop > 0);
+  assert.equal(await page.evaluate(() => window.testCanvasWheels), 0, 'panel scroll does not zoom the camera');
+  await page.screenshot({ path: `${artifacts}/pinned-scroll.png` });
+  await page.keyboard.press('Escape');
+  assert.equal(await page.locator('.creature-inspector-pinned').count(), 0);
+  await page.getByText('個体一覧', { exact: false }).click();
+  const roster = page.locator('.observation-roster');
+  await roster.hover(); await page.mouse.wheel(0, 500);
+  await page.waitForFunction(() => document.querySelector('.observation-roster').scrollTop > 0);
+  await roster.getByRole('button').last().click();
+  await panel.waitFor();
+  await page.keyboard.press('Escape');
+  await page.getByText('個体一覧', { exact: false }).click();
+  await page.locator('.observation-hud summary').filter({ hasText: '出生・死亡履歴' }).click();
+  assert.match(await page.locator('.observation-events').innerText(), /creature_19/);
+  await page.screenshot({ path: `${artifacts}/desktop.png` });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.locator('.observation-hud summary').filter({ hasText: '出生・死亡履歴' }).click();
+  await page.locator('.observation-hud summary').filter({ hasText: '個体一覧' }).click();
+  await roster.getByRole('button').first().click();
+  await panel.waitFor();
+  const bounds = await panel.boundingBox();
+  assert.ok(bounds.x >= 0 && bounds.x + bounds.width <= 390, 'narrow layout stays within the viewport');
+  await page.screenshot({ path: `${artifacts}/narrow.png` });
+  assert.deepEqual(errors, [], 'no browser runtime errors');
+  assert.ok(requests.some((request) => request.path.endsWith('/world_snapshots')), 'fixture went through snapshot deserialization');
+  console.log(JSON.stringify({ result: 'PASS', checks: ['observation lifecycle and ID reuse', 'bounded history', 'hover and leave', 'popup avoids HUD', 'click to pin', 'popup and roster scrolling', 'Escape', 'death history', '390px layout', 'no runtime errors'], artifacts, mockedApiRequests: requests.length }));
+} finally { await browser.close(); }

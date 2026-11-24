@@ -1,0 +1,131 @@
+import { memo, useSyncExternalStore } from 'react';
+import { Html } from '@react-three/drei';
+import { Vector3 } from 'three';
+import type { CalculatePosition } from '@react-three/drei/web/Html';
+import type { CreatureState } from '../types/creature';
+import {
+  BEHAVIOR_LABELS, describeCreatureBehavior, type InspectionSelection, type WorldObserver,
+} from '../simulation/observation';
+import { getCreatureLifeStage, getCreatureScale } from '../simulation/systems/lifeCycle';
+import { EventList } from './ObservationHud';
+
+type InspectorProps = {
+  observer: WorldObserver;
+  selection: InspectionSelection;
+  onPin: () => void;
+  onClose: () => void;
+  onEnter: () => void;
+  onLeave: () => void;
+};
+
+function StatusMeter({ label, value, max = 100, warning = false }: {
+  label: string; value: number; max?: number; warning?: boolean;
+}) {
+  return (
+    <div className={`creature-meter${warning ? ' creature-meter--warning' : ''}`}>
+      <span>{label}</span><meter min={0} max={max} value={value} aria-label={label} />
+      <span>{value.toFixed(1)} / {max}</span>
+    </div>
+  );
+}
+
+export const CreatureInspectorPanel = memo(function CreatureInspectorPanel({
+  observer, selection, onPin, onClose, onEnter, onLeave,
+}: InspectorProps) {
+  const snapshot = useSyncExternalStore(observer.subscribe, observer.getSnapshot);
+  const active = snapshot.creatures.find((entry) => entry.key === selection.key);
+  const record = active ?? snapshot.events.find((event) => event.subject.key === selection.key)?.subject;
+  if (!record) return null;
+  const c = record.creature;
+  const relatedEvents = snapshot.events.filter((event) =>
+    event.subject.key === selection.key || event.parentKeys.includes(selection.key));
+  const vector = (v: CreatureState['position']) => `${v.x.toFixed(2)}, ${v.y.toFixed(2)}, ${v.z.toFixed(2)}`;
+  const lifeStages = { CHILD: '子ども', ADULT: '成体', OLD: '老齢' };
+
+  return (
+    <section className="creature-inspector" aria-label={`${c.name}の詳細`}
+      onPointerEnter={onEnter} onPointerLeave={onLeave}
+      onPointerDown={(event) => event.stopPropagation()} onWheel={(event) => event.stopPropagation()}>
+      <header className="creature-inspector__header">
+        <div><strong>{c.name}</strong><small>{c.id}</small></div>
+        <button type="button" onClick={onPin} aria-pressed={selection.pinned}>{selection.pinned ? '固定中' : '固定'}</button>
+        <button type="button" onClick={onClose} aria-label="個体の詳細を閉じる">×</button>
+      </header>
+      <div className="creature-inspector__body observation-scroll">
+        <div className="creature-inspector__state">{active ? BEHAVIOR_LABELS[c.state] : '死亡・最終観察値'}<span>{lifeStages[getCreatureLifeStage(c)]} · 第{c.generation}世代</span></div>
+        <StatusMeter label="HP" value={c.hp} />
+        <StatusMeter label="スタミナ" value={c.stamina} max={c.staminaProfile.maxStamina} />
+        <StatusMeter label="満腹度" value={c.hunger} />
+        <StatusMeter label="渇き" value={c.thirst} warning />
+        <p className="observation-note">満腹度は低いほど空腹、渇きは高いほど脱水。HPは現状、移動速度に未接続です。</p>
+        <div className="creature-reason"><strong>行動の読み取り（状態から推定）</strong><p>{describeCreatureBehavior(c)}</p></div>
+        <dl className="creature-properties">
+          <dt>水場の目標</dt><dd>{c.targetWaterSourceId ?? 'なし'}</dd>
+          <dt>食料の目標</dt><dd>{c.targetFoodId ?? 'なし'}</dd>
+          <dt>移動速度</dt><dd>{c.velocity.length().toFixed(2)} 単位/実秒</dd>
+          <dt>休息開始 / 終了</dt><dd>{(c.staminaProfile.maxStamina * c.staminaProfile.forcedRestRatio).toFixed(1)} / {(c.staminaProfile.maxStamina * c.staminaProfile.restedRatio).toFixed(1)}</dd>
+          <dt>年齢 / 寿命</dt><dd>{c.age.toFixed(0)} / {c.lifeExpectancy.toFixed(0)} 実秒</dd>
+        </dl>
+        <details className="observation-disclosure"><summary>所属・家族・住居</summary>
+          <dl className="creature-properties">
+            <dt>種別 / 所属</dt><dd>{c.type} / {c.affiliation}</dd>
+            <dt>性別</dt><dd>{c.sex === 'FEMALE' ? '雌' : '雄'}</dd>
+            <dt>親ID</dt><dd>{c.parentIds.join(' / ') || 'なし（初期個体）'}</dd>
+            <dt>パートナー</dt><dd>{c.partnerId ?? 'なし'}</dd>
+            <dt>集落 / 住居ID</dt><dd>{c.settlementid} / {c.homeid}</dd>
+            <dt>出産判定タイマー</dt><dd>{c.reproductionTimer.toFixed(1)} 実秒</dd>
+          </dl><p className="observation-note">住居への入退室・資源の記憶と伝達は未実装です。</p>
+        </details>
+        <details className="observation-disclosure"><summary>移動・疲労の内部値</summary>
+          <dl className="creature-properties">
+            <dt>状態</dt><dd>{c.state}</dd>
+            <dt>位置 X, Y, Z</dt><dd>{vector(c.position)}</dd>
+            <dt>速度 X, Y, Z</dt><dd>{vector(c.velocity)}</dd>
+            <dt>散策方向</dt><dd>{vector(c.wanderDirection)}</dd>
+            <dt>散策タイマー</dt><dd>{c.wanderTimer.toFixed(2)} 実秒</dd>
+            {Object.entries(c.staminaProfile).map(([key, value]) => <div className="creature-properties__pair" key={key}><dt>{key}</dt><dd>{value}</dd></div>)}
+          </dl>
+        </details>
+        <details className="observation-disclosure"><summary>この個体と子の出生・死亡</summary><EventList events={relatedEvents} /></details>
+      </div>
+    </section>
+  );
+});
+
+const positionPopup: CalculatePosition = (object, camera, size) => {
+  const projected = object.getWorldPosition(new Vector3()).project(camera);
+  const x = (projected.x * 0.5 + 0.5) * size.width;
+  const y = (-projected.y * 0.5 + 0.5) * size.height;
+  const width = Math.min(340, size.width - 24);
+  const height = Math.min(410, size.height - 24);
+  const hudLeft = size.width - 324;
+  const showToLeft = x >= size.width / 2
+    || (size.width >= 720 && x + width + 18 > hudLeft);
+  return [
+    Math.max(12, Math.min(size.width - width - 12, showToLeft ? x - width - 18 : x + 18)),
+    Math.max(12, Math.min(size.height - height - 12, y - 80)),
+  ];
+};
+
+export default function CreatureInspector({ creatures, ...props }: InspectorProps & { creatures: CreatureState[] }) {
+  const snapshot = useSyncExternalStore(props.observer.subscribe, props.observer.getSnapshot);
+  const record = snapshot.creatures.find((entry) => entry.key === props.selection.key)
+    ?? snapshot.events.find((event) => event.subject.key === props.selection.key)?.subject;
+  if (!record) return null;
+  const live = creatures.find((creature) => props.observer.getKey(creature.id) === props.selection.key);
+  const creature = live ?? record.creature;
+  return (
+    <group position={creature.position}>
+      {live && <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -0.5 * getCreatureScale(creature), 0]} raycast={() => null}>
+        <ringGeometry args={[0.72 * getCreatureScale(creature), 0.79 * getCreatureScale(creature), 32]} />
+        <meshBasicMaterial color="#ffe4a3" transparent opacity={0.8} depthWrite={false} />
+      </mesh>}
+      {!props.selection.pinned && (
+        <Html position={[0, 0.6 * getCreatureScale(creature) + 0.2, 0]} calculatePosition={positionPopup}
+          zIndexRange={[60, 55]} style={{ pointerEvents: 'auto' }}>
+          <CreatureInspectorPanel {...props} />
+        </Html>
+      )}
+    </group>
+  );
+}

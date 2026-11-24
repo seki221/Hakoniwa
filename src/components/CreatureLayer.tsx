@@ -4,6 +4,8 @@ import { getCreatureScale } from '../simulation/systems/lifeCycle';
 
 type CreatureLayerProps = {
   creatures: CreatureState[];
+  onHover: (id: string | null) => void;
+  onSelect: (id: string) => void;
 };
 
 const getCreatureColor = (creature: CreatureState): string => {
@@ -34,11 +36,14 @@ const getCreatureColor = (creature: CreatureState): string => {
   // 灰みの橙系
 };
 
-export default function CreatureLayer({ creatures }: CreatureLayerProps) {
+export default function CreatureLayer({ creatures, onHover, onSelect }: CreatureLayerProps) {
   return (
     <group>
       {creatures.map((creature) => (
-        <mesh key={creature.id} position={creature.position} scale={getCreatureScale(creature)}>
+        <mesh key={creature.id} position={creature.position} scale={getCreatureScale(creature)}
+          onPointerOver={(event) => { event.stopPropagation(); onHover(creature.id); }}
+          onPointerOut={() => onHover(null)}
+          onClick={(event) => { event.stopPropagation(); onSelect(creature.id); }}>
           <sphereGeometry args={[CREATURE_RADIUS]} />
           <meshStandardMaterial color={getCreatureColor(creature)} />
         </mesh>
