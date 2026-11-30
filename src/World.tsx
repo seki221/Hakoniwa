@@ -13,6 +13,7 @@ import { ensureAnonymousSession } from './lib/auth';
 import { loadOrCreateWorld, saveWorld } from './lib/worldPersistence';
 import { createInitialWorld } from './simulation/createInitialWorld';
 import { stepWorld } from './simulation/stepWorld';
+import { formatError, WorldSaveConflict } from './lib/errors';
 import type { WorldState } from './types/world';
 import ObservationHud from './components/ObservationHud';
 import CreatureInspector, { CreatureInspectorPanel } from './components/CreatureInspector';
@@ -43,9 +44,12 @@ function WorldScene({
   const [world, setWorld] = useState(initialWorld);
   const currentWorld = useRef(initialWorld);
   const saveInProgress = useRef(false);
+  const lastSavedTick = useRef(initialWorld.time.tick);
+  const saveConflict = useRef(false);
 
   useFrame((_, delta) => {
-    const nextWorld = stepWorld(currentWorld.current, delta);
+    if (document.hidden || saveConflict.current) return;
+    const nextWorld = stepWorld(currentWorld.current, Math.min(delta, 0.1));
     currentWorld.current = nextWorld;
     observer.record(nextWorld);
     setWorld(nextWorld);
@@ -53,19 +57,22 @@ function WorldScene({
 
   useEffect(() => {
     const save = async () => {
-      if (saveInProgress.current) {
+      if (saveInProgress.current || saveConflict.current || document.hidden
+        || currentWorld.current.time.tick === lastSavedTick.current) {
         return;
       }
 
       saveInProgress.current = true;
       onSaveStatusChange('SAVING');
+      const worldToSave = currentWorld.current;
 
       try {
-        await saveWorld(worldId, currentWorld.current);
+        await saveWorld(worldId, worldToSave);
+        lastSavedTick.current = worldToSave.time.tick;
         onSaveStatusChange('SAVED');
       } catch (error) {
-        const message = error instanceof Error ? error.message : String(error);
-        onSaveStatusChange('ERROR', message);
+        saveConflict.current = error instanceof WorldSaveConflict;
+        onSaveStatusChange('SAVE_ERROR', formatError(error));
       } finally {
         saveInProgress.current = false;
       }
@@ -120,7 +127,7 @@ export default function World() {
         if (isActive) {
           setConnectionStatus('ERROR');
           setConnectionError(
-            error instanceof Error ? error.message : String(error),
+            formatError(error),
           );
         }
       }

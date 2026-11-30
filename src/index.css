@@ -60,7 +60,8 @@ body {
   box-shadow: 0 0 0 3px rgb(243 201 107 / 18%);
 }
 
-.connection-overlay--error .connection-overlay__indicator {
+.connection-overlay--error .connection-overlay__indicator,
+.connection-overlay--save_error .connection-overlay__indicator {
   background: #ff7c72;
   box-shadow: 0 0 0 3px rgb(255 124 114 / 18%);
 }
@@ -183,6 +184,7 @@ body {
 .observation-roster button { display: grid; text-align: left; }
 .observation-roster small { color: #b8c9ae; }
 .observation-note { margin: 6px 0; color: #aebeae; font-size: 10px; line-height: 1.6; }
+.observation-note a { color: #ffe4a3; text-underline-offset: 2px; }
 
 .observation-events { margin: 0; padding: 0; list-style: none; }
 .observation-events li {

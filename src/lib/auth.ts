@@ -1,11 +1,11 @@
 import type { User } from '@supabase/supabase-js';
-import { supabase } from './supabase';
+import { supabase, supabaseConfigurationError } from './supabase';
 
 let pendingAnonymousSession: Promise<User> | null = null;
 
 const startAnonymousSession = async (): Promise<User> => {
   if (!supabase) {
-    throw new Error('Supabaseの接続情報が設定されていません。');
+    throw new Error(supabaseConfigurationError ?? 'Supabaseの接続情報が設定されていません。');
   }
 
   const { data: sessionData, error: sessionError } =
@@ -34,9 +34,8 @@ const startAnonymousSession = async (): Promise<User> => {
 
 export const ensureAnonymousSession = (): Promise<User> => {
   if (!pendingAnonymousSession) {
-    pendingAnonymousSession = startAnonymousSession().catch((error) => {
+    pendingAnonymousSession = startAnonymousSession().finally(() => {
       pendingAnonymousSession = null;
-      throw error;
     });
   }
 

@@ -1,0 +1,111 @@
+import assert from 'node:assert/strict';
+import { mkdtemp } from 'node:fs/promises';
+import { pathToFileURL } from 'node:url';
+import { rolldown } from 'rolldown';
+
+const root = process.cwd();
+const temporary = await mkdtemp('/private/tmp/hakoniwa-persistence-');
+const bundle = await rolldown({
+  input: 'test-entry', platform: 'node',
+  plugins: [{
+    name: 'persistence-fixture',
+    resolveId(id) { if (id === 'test-entry') return '\0test-entry'; },
+    load(id) {
+      if (id === '\0test-entry') return `
+        export { saveWorld, loadOrCreateWorld } from '${root}/src/lib/worldPersistence.ts';
+        export { createInitialWorld } from '${root}/src/simulation/createInitialWorld.ts';
+        export { ensureAnonymousSession } from '${root}/src/lib/auth.ts';
+        export { supabase as testClient } from '${root}/src/lib/supabase.ts';
+        export { formatError, WorldSaveConflict } from '${root}/src/lib/errors.ts';`;
+      if (id === `${root}/src/lib/supabase.ts`) return `
+        import { createClient } from '${root}/node_modules/@supabase/supabase-js/dist/index.mjs';
+        export const supabaseConfigurationError = null;
+        export const supabase = createClient('https://test.supabase.co', 'sb_publishable_test', {
+          auth: { persistSession: false, autoRefreshToken: false },
+          global: { fetch: globalThis.persistenceTestFetch }
+        });`;
+    },
+  }],
+});
+
+const calls = [];
+let snapshots = [];
+let sequence = 0;
+let failInsert = false;
+let signups = 0;
+const response = (data, status = 200) => new Response(JSON.stringify(data), {
+  status, headers: { 'Content-Type': 'application/json' },
+});
+
+globalThis.persistenceTestFetch = async (input, init) => {
+  const request = new Request(input, init);
+  const url = new URL(request.url);
+  const table = url.pathname.split('/').at(-1);
+  calls.push({ table, method: request.method, query: url.search, prefer: request.headers.get('prefer') });
+  if (table === 'signup') {
+    signups += 1;
+    const user = { id: '00000000-0000-4000-8000-000000000007', aud: 'authenticated', role: 'authenticated', is_anonymous: true };
+    const token = [Buffer.from('{}').toString('base64url'), Buffer.from(JSON.stringify({ sub: user.id, exp: Math.floor(Date.now() / 1000) + 3600 })).toString('base64url'), 'test'].join('.');
+    return response({ access_token: token, token_type: 'bearer', expires_in: 3600, refresh_token: 'test', user });
+  }
+  if (table === 'logout') return new Response(null, { status: 204 });
+  if (table === 'worlds') return response([{ id: 7 }]);
+  assert.equal(table, 'world_snapshots');
+  if (request.method === 'POST') {
+    if (failInsert) return response({ code: '42501', message: 'permission denied' }, 403);
+    const row = await request.json();
+    assert.equal(url.searchParams.get('on_conflict'), 'world_id,tick');
+    assert.match(request.headers.get('prefer'), /resolution=ignore-duplicates/);
+    if (snapshots.some((entry) => entry.tick === row.tick)) return response([]);
+    const saved = { ...row, id: ++sequence };
+    snapshots.push(saved);
+    return response([{ id: saved.id }]);
+  }
+  if (request.method === 'DELETE') {
+    assert.equal(url.searchParams.get('world_id'), 'eq.7');
+    const ids = url.searchParams.get('id').match(/\d+/g).map(Number);
+    snapshots = snapshots.filter((entry) => !ids.includes(entry.id));
+    return response([]);
+  }
+  let rows = [...snapshots].sort((a, b) => b.tick - a.tick);
+  const tick = url.searchParams.get('tick');
+  if (tick) rows = rows.filter((row) => row.tick === Number(tick.slice(3)));
+  const limit = Number(url.searchParams.get('limit') || rows.length);
+  return response(rows.slice(0, limit));
+};
+
+await bundle.write({ file: `${temporary}/test.mjs`, format: 'esm' });
+await bundle.close();
+const { saveWorld, loadOrCreateWorld, createInitialWorld, formatError, WorldSaveConflict, ensureAnonymousSession, testClient } = await import(pathToFileURL(`${temporary}/test.mjs`));
+await Promise.all([ensureAnonymousSession(), ensureAnonymousSession()]);
+assert.equal(signups, 1, 'parallel startup creates at most one anonymous session');
+await ensureAnonymousSession();
+assert.equal(signups, 1, 'existing session is reused');
+await testClient.auth.signOut();
+await ensureAnonymousSession();
+assert.equal(signups, 2, 'a resolved user is not cached after logout');
+const world = createInitialWorld();
+world.time.tick = 10;
+await saveWorld(7, world);
+await saveWorld(7, world);
+assert.equal(snapshots.length, 1, 'identical retry must not create another snapshot');
+const changed = { ...world, weather: { ...world.weather, temperature: 99 } };
+await assert.rejects(saveWorld(7, changed), WorldSaveConflict, 'same tick with different state must not overwrite');
+assert.notEqual(snapshots[0].state.weather.temperature, 99);
+await assert.rejects(saveWorld(7, { ...world, time: { ...world.time, tick: 9 } }), WorldSaveConflict);
+for (let tick = 11; tick <= 17; tick++) await saveWorld(7, { ...world, time: { ...world.time, tick } });
+assert.equal(snapshots.length, 5, 'retention keeps five highest ticks');
+assert.deepEqual(snapshots.map((row) => row.tick), [13, 14, 15, 16, 17]);
+const loaded = await loadOrCreateWorld({ id: 'test-user' }, () => { throw Error('must not reinitialize'); });
+assert.equal(loaded.world.time.tick, 17);
+assert.equal(typeof loaded.world.creatures[0].position.distanceTo, 'function', 'vectors survive round-trip');
+snapshots = [{ id: 90, tick: 18, state: { creatures: [] } }];
+await assert.rejects(loadOrCreateWorld({ id: 'test-user' }, createInitialWorld), /形式が不正/);
+assert.equal(snapshots.length, 1, 'invalid save is preserved');
+snapshots = [];
+failInsert = true;
+const before = calls.length;
+await assert.rejects(saveWorld(7, world), (error) => error.code === '42501');
+assert.equal(calls.slice(before).some((call) => call.method === 'PATCH'), false, 'summary is not updated when snapshot fails');
+assert.match(formatError({ code: '23505', message: 'duplicate key' }), /duplicate key.*23505/);
+console.log(JSON.stringify({ result: 'PASS', checks: ['parallel auth', 'existing session reuse', 'logout clears cached user', 'exact retry', 'different-state conflict', 'stale writer', 'five-snapshot retention', 'read round-trip', 'invalid-save protection', 'failure ordering', 'structured errors'] }));

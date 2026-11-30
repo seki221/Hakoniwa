@@ -3,6 +3,7 @@ export type ConnectionStatus =
   | 'READY'
   | 'SAVING'
   | 'SAVED'
+  | 'SAVE_ERROR'
   | 'ERROR';
 
 type ConnectionOverlayProps = {
@@ -15,6 +16,7 @@ const statusLabels: Record<ConnectionStatus, string> = {
   READY: 'オンライン保存に接続済み',
   SAVING: '保存中…',
   SAVED: '保存しました',
+  SAVE_ERROR: '箱庭を保存できませんでした',
   ERROR: 'Supabaseへ接続できません',
 };
 

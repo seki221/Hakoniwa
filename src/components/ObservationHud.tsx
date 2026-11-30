@@ -3,6 +3,7 @@ import { ConnectionOverlay, type ConnectionStatus } from './ConnectionOverlay';
 import { formatWorldTime, type ObservationEvent, type WorldObserver } from '../simulation/observation';
 
 const WEATHER_LABELS = { SUNNY: '晴れ', CLOUDY: '曇り', RAIN: '雨', FOG: '霧' };
+const PRODUCTION_URL = 'https://hakoniwa-inky.vercel.app/';
 
 export function EventList({ events }: { events: ObservationEvent[] }) {
   return events.length ? (
@@ -46,6 +47,10 @@ export default function ObservationHud({ observer, status, errorMessage, onSelec
         <span>雨量 {world.weather.precipitation.toFixed(2)} · {world.weather.temperature}℃ · 湿度 {Math.round(world.weather.humidity * 100)}%</span>
       </div>
       <ConnectionOverlay status={status} errorMessage={errorMessage} />
+      {window.location.hostname.endsWith('.vercel.app') && window.location.origin !== new URL(PRODUCTION_URL).origin && (
+        <p className="observation-note">このURLはデプロイ確認用です。普段使う箱庭は <a href={PRODUCTION_URL}>本番URLを開く</a> からアクセスしてください。URLごとにセーブが分かれる場合があります。</p>
+      )}
+      {creatures.length === 0 && <p className="observation-note">現在、生物は0体です。保存された箱庭を読み込んでおり、再読み込みでは初期個体を追加しません。</p>}
       <details className="observation-disclosure">
         <summary>個体一覧 <span>{creatures.length}</span></summary>
         <div className="observation-scroll observation-roster">

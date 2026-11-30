@@ -74,6 +74,12 @@ try {
       wanderTimer: 9999, reproductionTimer: 9999, age: index === 19 ? creature.lifeExpectancy - 0.6 : creature.age };
   });
   const stored = JSON.parse(JSON.stringify(fixture));
+  let savedSnapshots = [{ id: 1, tick: stored.time.tick, state: stored }];
+  let failSave = false;
+  await page.addInitScript(() => {
+    const interval = window.setInterval.bind(window);
+    window.setInterval = (handler, timeout, ...args) => interval(handler, timeout === 30_000 ? 1_000 : timeout, ...args);
+  });
   const user = { id: '00000000-0000-4000-8000-000000000001', aud: 'authenticated', role: 'authenticated', is_anonymous: true };
   const jwt = [Buffer.from('{}').toString('base64url'), Buffer.from(JSON.stringify({ sub: user.id, exp: Math.floor(Date.now() / 1000) + 3600 })).toString('base64url'), 'test'].join('.');
   const requests = [];
@@ -85,7 +91,27 @@ try {
       let result = null;
       if (url.pathname === '/auth/v1/signup') result = { access_token: jwt, token_type: 'bearer', expires_in: 3600, refresh_token: 'test-refresh', user };
       else if (url.pathname === '/rest/v1/worlds') result = { id: 1 };
-      else if (url.pathname === '/rest/v1/world_snapshots') result = url.searchParams.get('select') === 'state' ? { state: stored } : [];
+      else if (url.pathname === '/rest/v1/world_snapshots') {
+        if (request.method() === 'POST') {
+          if (failSave) return route.fulfill({ status: 403, contentType: 'application/json', body: JSON.stringify({ code: '42501', message: '保存権限の検証用エラー' }) });
+          const row = request.postDataJSON();
+          if (savedSnapshots.some((entry) => entry.tick === row.tick)) result = [];
+          else {
+            const entry = { id: row.tick + 10, tick: row.tick, state: row.state };
+            savedSnapshots.push(entry);
+            result = { id: entry.id };
+          }
+        } else if (request.method() === 'DELETE') {
+          const ids = url.searchParams.get('id').match(/\d+/g).map(Number);
+          savedSnapshots = savedSnapshots.filter((entry) => !ids.includes(entry.id));
+          result = [];
+        } else {
+          const tick = url.searchParams.get('tick');
+          const rows = savedSnapshots.filter((entry) => !tick || entry.tick === Number(tick.slice(3))).sort((a, b) => b.tick - a.tick);
+          const select = url.searchParams.get('select');
+          result = select === 'id' ? rows.map(({ id }) => ({ id })) : select === 'tick' ? rows.slice(0, 1).map(({ tick }) => ({ tick })) : rows.slice(0, 1).map(({ state }) => ({ state }));
+        }
+      }
       return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(result) });
     }
     if (url.hostname !== '127.0.0.1' && url.hostname !== 'localhost') {
@@ -148,7 +174,14 @@ try {
   const bounds = await panel.boundingBox();
   assert.ok(bounds.x >= 0 && bounds.x + bounds.width <= 390, 'narrow layout stays within the viewport');
   await page.screenshot({ path: `${artifacts}/narrow.png` });
+  await page.waitForFunction(() => document.querySelector('.connection-overlay__label').textContent === '保存しました');
+  failSave = true;
+  await page.waitForFunction(() => document.querySelector('.connection-overlay__label').textContent === '箱庭を保存できませんでした');
+  assert.match(await page.locator('.connection-overlay__error').innerText(), /保存権限の検証用エラー.*42501/);
+  await page.screenshot({ path: `${artifacts}/save-error.png` });
+  failSave = false;
+  await page.waitForFunction(() => document.querySelector('.connection-overlay__label').textContent === '保存しました');
   assert.deepEqual(errors, [], 'no browser runtime errors');
   assert.ok(requests.some((request) => request.path.endsWith('/world_snapshots')), 'fixture went through snapshot deserialization');
-  console.log(JSON.stringify({ result: 'PASS', checks: ['observation lifecycle and ID reuse', 'bounded history', 'hover and leave', 'popup avoids HUD', 'click to pin', 'popup and roster scrolling', 'Escape', 'death history', '390px layout', 'no runtime errors'], artifacts, mockedApiRequests: requests.length }));
+  console.log(JSON.stringify({ result: 'PASS', checks: ['observation lifecycle and ID reuse', 'bounded history', 'hover and leave', 'popup avoids HUD', 'click to pin', 'popup and roster scrolling', 'Escape', 'death history', '390px layout', 'save success', 'save error with code', 'retry recovery', 'no runtime errors'], artifacts, mockedApiRequests: requests.length }));
 } finally { await browser.close(); }

@@ -2,8 +2,14 @@ import * as THREE from 'three';
 import type { User } from '@supabase/supabase-js';
 import type { WorldState } from '../types/world';
 import { supabase } from './supabase';
+import { WorldSaveConflict } from './errors';
 
 const SNAPSHOTS_TO_KEEP = 5;
+
+const withWorldLock = <T>(name: string, action: () => Promise<T>): Promise<T> =>
+  typeof navigator !== 'undefined' && navigator.locks
+    ? navigator.locks.request(`hakoniwa:${name}`, action)
+    : action();
 
 type StoredVector3 = {
   x: number;
@@ -88,9 +94,41 @@ const isStoredWorld = (value: unknown): value is StoredWorldState => {
     && Array.isArray(candidate.plantFoods)
     && Array.isArray(candidate.waterBasins)
     && Array.isArray(candidate.waterSources)
-    && Boolean(candidate.time)
-    && Boolean(candidate.weather);
+    && candidate.time !== undefined && candidate.time !== null
+    && Number.isFinite(candidate.time?.tick)
+    && Number.isFinite(candidate.time?.elapsedSeconds)
+    && Number.isFinite(candidate.time?.speed)
+    && Number.isInteger(candidate.time?.tick) && candidate.time.tick >= 0
+    && candidate.time.elapsedSeconds >= 0 && candidate.time.speed > 0
+    && [candidate.time.day, candidate.time.hour, candidate.time.minute].every(Number.isFinite)
+    && candidate.creatures.every((creature) => creature &&
+      [creature.age, creature.lifeExpectancy, creature.hunger, creature.thirst, creature.stamina].every(Number.isFinite)
+      && creature.staminaProfile
+      && ['maxStamina', 'forcedRestRatio', 'restedRatio', 'daytimeDistanceCost', 'daytimeSpeedCost', 'nightRecoveryRate', 'restRecoveryRate']
+        .every((key) => Number.isFinite(creature.staminaProfile[key as keyof typeof creature.staminaProfile]))
+      && [creature.position, creature.velocity, creature.wanderDirection].every(isStoredVector))
+    && candidate.grassBlades.every((blade) => blade && isStoredVector(blade.position) && isStoredVector(blade.normal))
+    && candidate.plantFoods.every((food) => food && isStoredVector(food.position))
+    && candidate.waterBasins.every((basin) => basin && isStoredVector(basin.position)
+      && Array.isArray(basin.size) && basin.size.length === 2 && basin.size.every(Number.isFinite))
+    && candidate.waterSources.every((source) => source && typeof source.basinId === 'string'
+      && [source.amount, source.capacity].every(Number.isFinite))
+    && candidate.weather !== undefined && candidate.weather !== null
+    && ['SUNNY', 'CLOUDY', 'RAIN', 'FOG'].includes(candidate.weather.condition)
+    && [candidate.weather.remainingMinutes, candidate.weather.precipitation, candidate.weather.temperature, candidate.weather.humidity].every(Number.isFinite);
 };
+
+function isStoredVector(value: unknown): value is StoredVector3 {
+  if (!value || typeof value !== 'object') return false;
+  const vector = value as StoredVector3;
+  return [vector.x, vector.y, vector.z].every(Number.isFinite);
+}
+
+// JSONB changes object key order. Compare canonical JSON, not insertion order.
+const canonicalJson = (value: unknown): string => JSON.stringify(value, (_, item) =>
+  item && typeof item === 'object' && !Array.isArray(item)
+    ? Object.fromEntries(Object.entries(item).sort(([a], [b]) => a.localeCompare(b)))
+    : item);
 
 const deserializeWorld = (stored: StoredWorldState): WorldState => ({
   ...stored,
@@ -123,14 +161,21 @@ const insertSnapshot = async (
     throw new Error('Supabaseの接続情報が設定されていません。');
   }
 
-  const { error } = await supabase.from('world_snapshots').insert({
+  const state = serializeWorld(world);
+  const { data, error } = await supabase.from('world_snapshots').upsert({
     world_id: worldId,
     tick: world.time.tick,
-    state: serializeWorld(world),
-  });
+    state,
+  }, { onConflict: 'world_id,tick', ignoreDuplicates: true }).select('id').maybeSingle();
 
   if (error) {
     throw error;
+  }
+  if (!data) {
+    const { data: existing, error: readError } = await supabase.from('world_snapshots')
+      .select('state').eq('world_id', worldId).eq('tick', world.time.tick).maybeSingle();
+    if (readError) throw readError;
+    if (!existing || canonicalJson(existing.state) !== canonicalJson(state)) throw new WorldSaveConflict();
   }
 };
 
@@ -187,7 +232,7 @@ const loadOrCreateWorldInternal = async (
     .from('world_snapshots')
     .select('state')
     .eq('world_id', worldId)
-    .order('created_at', { ascending: false })
+    .order('tick', { ascending: false })
     .limit(1)
     .maybeSingle();
 
@@ -195,7 +240,8 @@ const loadOrCreateWorldInternal = async (
     throw snapshotError;
   }
 
-  if (snapshot && isStoredWorld(snapshot.state)) {
+  if (snapshot) {
+    if (!isStoredWorld(snapshot.state)) throw new Error('保存された箱庭の形式が不正です。データを保護するため初期化せず読み込みを停止しました。');
     return { worldId, world: deserializeWorld(snapshot.state) };
   }
 
@@ -215,14 +261,14 @@ export const loadOrCreateWorld = (
     return existingLoad;
   }
 
-  const load = loadOrCreateWorldInternal(user, createInitialWorld).finally(() => {
+  const load = withWorldLock(`load:${user.id}`, () => loadOrCreateWorldInternal(user, createInitialWorld)).finally(() => {
     pendingLoads.delete(user.id);
   });
   pendingLoads.set(user.id, load);
   return load;
 };
 
-export const saveWorld = async (
+const saveWorldInternal = async (
   worldId: number,
   world: WorldState,
 ): Promise<void> => {
@@ -230,7 +276,16 @@ export const saveWorld = async (
     throw new Error('Supabaseの接続情報が設定されていません。');
   }
 
-  const { error: updateError } = await supabase
+  const { data: latest, error: latestError } = await supabase.from('world_snapshots')
+    .select('tick').eq('world_id', worldId).order('tick', { ascending: false }).limit(1).maybeSingle();
+  if (latestError) throw latestError;
+  if (latest && latest.tick > world.time.tick) throw new WorldSaveConflict();
+
+  // Store the recoverable state before updating the summary. No UPDATE policy is
+  // needed for snapshots: an exact retry is ignored, different contents conflict.
+  await insertSnapshot(worldId, world);
+
+  const { data: updatedWorld, error: updateError } = await supabase
     .from('worlds')
     .update({
       tick: world.time.tick,
@@ -242,33 +297,40 @@ export const saveWorld = async (
       weather: world.weather,
       updated_at: new Date().toISOString(),
     })
-    .eq('id', worldId);
+    .eq('id', worldId)
+    .lte('tick', world.time.tick)
+    .select('id')
+    .maybeSingle();
 
   if (updateError) {
     throw updateError;
   }
-
-  await insertSnapshot(worldId, world);
+  if (!updatedWorld) throw new WorldSaveConflict();
 
   const { data: oldSnapshots, error: listError } = await supabase
     .from('world_snapshots')
     .select('id')
     .eq('world_id', worldId)
-    .order('created_at', { ascending: false })
-    .range(SNAPSHOTS_TO_KEEP, SNAPSHOTS_TO_KEEP + 99);
+    .order('tick', { ascending: false })
+    .limit(SNAPSHOTS_TO_KEEP + 100);
 
   if (listError) {
     throw listError;
   }
 
-  if (oldSnapshots.length > 0) {
+  const obsoleteSnapshots = oldSnapshots.slice(SNAPSHOTS_TO_KEEP);
+  if (obsoleteSnapshots.length > 0) {
     const { error: deleteError } = await supabase
       .from('world_snapshots')
       .delete()
-      .in('id', oldSnapshots.map(({ id }) => id));
+      .eq('world_id', worldId)
+      .in('id', obsoleteSnapshots.map(({ id }) => id));
 
     if (deleteError) {
       throw deleteError;
     }
   }
 };
+
+export const saveWorld = (worldId: number, world: WorldState): Promise<void> =>
+  withWorldLock(`save:${worldId}`, () => saveWorldInternal(worldId, world));
