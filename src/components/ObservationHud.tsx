@@ -1,6 +1,8 @@
 import { useId, useState, useSyncExternalStore } from 'react';
 import { ConnectionOverlay, type ConnectionStatus } from './ConnectionOverlay';
-import { formatWorldTime, type ObservationEvent, type WorldObserver } from '../simulation/observation';
+import {
+  BEHAVIOR_LABELS, DEATH_CAUSE_LABELS, formatWorldTime, type ObservationEvent, type WorldObserver,
+} from '../simulation/observation';
 
 const WEATHER_LABELS = { SUNNY: '晴れ', CLOUDY: '曇り', RAIN: '雨', FOG: '霧' };
 const PRODUCTION_URL = 'https://hakoniwa-inky.vercel.app/';
@@ -8,18 +10,29 @@ const PRODUCTION_URL = 'https://hakoniwa-inky.vercel.app/';
 export function EventList({ events }: { events: ObservationEvent[] }) {
   return events.length ? (
     <ol className="observation-events">
-      {events.map((event) => (
-        <li key={event.id}>
-          <span className={`event-kind event-kind--${event.kind.toLowerCase()}`}>
-            {event.kind === 'BIRTH' ? '出生' : '死亡'}
-          </span>
-          <time>{formatWorldTime(event.time)}</time>
-          <strong>{event.subject.creature.name}</strong>
-          <span>{event.subject.creature.id} · 第{event.subject.creature.generation}世代</span>
-          {event.kind === 'BIRTH' && <span>親: {event.subject.creature.parentIds.join(' / ') || '不明'}</span>}
-          {event.kind === 'DEATH' && <span>最終観察時の状態: {event.subject.creature.state}（死因は未記録）</span>}
-        </li>
-      ))}
+      {events.map((event) => {
+        const { creature } = event.subject;
+        return (
+          <li key={event.id}>
+            <span className={`event-kind event-kind--${event.kind.toLowerCase()}`}>
+              {event.kind === 'BIRTH' ? '出生' : '死亡'}
+            </span>
+            <time>{formatWorldTime(event.time)}</time>
+            <strong>{creature.name}</strong>
+            <span>{creature.id} · 第{creature.generation}世代</span>
+            {event.kind === 'BIRTH' && <span>親: {creature.parentIds.join(' / ') || '不明'}</span>}
+            {event.kind === 'DEATH' && (
+              <>
+                <span>死因: {event.causes?.map((cause) => DEATH_CAUSE_LABELS[cause]).join('・') ?? '未記録'}</span>
+                <span>{event.causes ? '死亡時' : '最終観察時'}の行動: {BEHAVIOR_LABELS[creature.state]}</span>
+                <span>渇き {creature.thirst.toFixed(1)} · 満腹度 {creature.hunger.toFixed(1)}</span>
+                <span>スタミナ {creature.stamina.toFixed(1)} / {creature.staminaProfile.maxStamina}</span>
+                <span>年齢 / 寿命 {creature.age.toFixed(1)} / {creature.lifeExpectancy.toFixed(1)} 実秒</span>
+              </>
+            )}
+          </li>
+        );
+      })}
     </ol>
   ) : <p className="observation-note">観察開始後の記録はまだありません。</p>;
 }

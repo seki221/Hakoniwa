@@ -3,6 +3,7 @@ import type { WorldState } from '../types/world';
 import type { WorldTime } from '../types/WorldTime';
 import { shouldForceRest, shouldKeepResting } from './systems/fatigue';
 import { SEEK_FOOD_SATIETY } from './systems/foodSeeking';
+import type { CreatureDeath, CreatureDeathCause } from './systems/lifeCycle';
 import { SEEK_WATER_THIRST } from './systems/waterSeeking';
 
 export const BEHAVIOR_LABELS: Record<CreatureBehaviorState, string> = {
@@ -14,17 +15,25 @@ export const BEHAVIOR_LABELS: Record<CreatureBehaviorState, string> = {
   RESTING: '休息',
 };
 
+export const DEATH_CAUSE_LABELS: Record<CreatureDeathCause, string> = {
+  OLD_AGE: '寿命',
+  STARVATION: '飢餓',
+  DEHYDRATION: '脱水',
+};
+
 export const formatWorldTime = (time: WorldTime): string =>
   `${time.day + 1}日目 ${String(time.hour).padStart(2, '0')}:${String(time.minute).padStart(2, '0')}`;
 
 export type ObservedCreature = { key: string; creature: CreatureState };
 export type ObservationEvent = {
   id: number;
-  kind: 'BIRTH' | 'DEATH';
   time: WorldTime;
   subject: ObservedCreature;
   parentKeys: string[];
-};
+} & (
+  | { kind: 'BIRTH' }
+  | { kind: 'DEATH'; causes: CreatureDeathCause[] | null }
+);
 
 export type ObservationSnapshot = {
   world: WorldState;
@@ -60,12 +69,20 @@ export function createWorldObserver(initialWorld: WorldState) {
     },
     getSnapshot: () => snapshot,
     getKey: (id: string) => active.get(id)?.key ?? null,
-    record(world: WorldState) {
+    record(world: WorldState, creatureDeaths: readonly CreatureDeath[] = []) {
       const nextIds = new Set(world.creatures.map((creature) => creature.id));
       const additions: ObservationEvent[] = [];
       for (const [id, subject] of active) {
         if (nextIds.has(id)) continue;
-        additions.push({ id: ++eventSerial, kind: 'DEATH', time: world.time, subject, parentKeys: [] });
+        const death = creatureDeaths.find(({ creature }) => creature.id === id);
+        additions.push({
+          id: ++eventSerial,
+          kind: 'DEATH',
+          time: world.time,
+          subject: death ? { ...subject, creature: death.creature } : subject,
+          parentKeys: [],
+          causes: death?.causes ?? null,
+        });
         active.delete(id);
         deaths += 1;
       }

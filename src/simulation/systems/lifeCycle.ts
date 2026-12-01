@@ -6,6 +6,11 @@ import { FIELD_LIMIT, getCreatureHeightAtPosition } from './space';
 import type { WaterBasin, WaterSource } from '../../types/waterSource';
 
 export type CreatureLifeStage = 'CHILD' | 'ADULT' | 'OLD';
+export type CreatureDeathCause = 'OLD_AGE' | 'STARVATION' | 'DEHYDRATION';
+export type CreatureDeath = {
+  creature: CreatureState;
+  causes: CreatureDeathCause[];
+};
 
 const ADULT_AGE = 720;
 const OLD_AGE_RATIO = 0.75;
@@ -20,11 +25,6 @@ export const REPRODUCTION_PROFILE = {
   birthAttemptJitter: 72,
   birthChancePerAttempt: 0.35,
 } as const;
-
-export const isCreatureAlive = (creature: CreatureState): boolean =>
-  creature.age < creature.lifeExpectancy
-  && creature.hunger > 0
-  && creature.thirst < 100;
 
 export const getCreatureLifeStage = (creature: CreatureState): CreatureLifeStage => {
   if (creature.age < ADULT_AGE) return 'CHILD';
@@ -144,13 +144,33 @@ export const updateCreatureLifeCycles = (
   waterBasins: WaterBasin[],
   waterSources: WaterSource[],
   delta: number,
-): CreatureState[] => {
-  const livingCreatures = creatures
-    .map((creature) => ({ ...creature, age: creature.age + delta, reproductionTimer: creature.reproductionTimer - delta }))
-    .filter(isCreatureAlive);
+): { creatures: CreatureState[]; deaths: CreatureDeath[] } => {
+  const livingCreatures: CreatureState[] = [];
+  const deaths: CreatureDeath[] = [];
+  for (const creature of creatures) {
+    const updatedCreature = {
+      ...creature,
+      age: creature.age + delta,
+      reproductionTimer: creature.reproductionTimer - delta,
+    };
+    const reachedLifeExpectancy = updatedCreature.age >= updatedCreature.lifeExpectancy;
+    const starved = updatedCreature.hunger <= 0;
+    const dehydrated = updatedCreature.thirst >= 100;
+
+    if (!reachedLifeExpectancy && !starved && !dehydrated) {
+      livingCreatures.push(updatedCreature);
+      continue;
+    }
+
+    const causes: CreatureDeathCause[] = [];
+    if (reachedLifeExpectancy) causes.push('OLD_AGE');
+    if (starved) causes.push('STARVATION');
+    if (dehydrated) causes.push('DEHYDRATION');
+    deaths.push({ creature: updatedCreature, causes });
+  }
   const pairedCreatures = pairEligibleCreatures(livingCreatures, delta);
   const availableSlots = REPRODUCTION_PROFILE.maxCreatures - pairedCreatures.length;
-  if (availableSlots <= 0) return pairedCreatures;
+  if (availableSlots <= 0) return { creatures: pairedCreatures, deaths };
 
   const usedIds = new Set(creatures.map((creature) => creature.id));
   let serial = 0;
@@ -196,5 +216,5 @@ export const updateCreatureLifeCycles = (
     return { ...creature, reproductionTimer };
   });
 
-  return [...updatedCreatures, ...offspring];
+  return { creatures: [...updatedCreatures, ...offspring], deaths };
 };

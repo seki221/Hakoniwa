@@ -49,9 +49,9 @@ function WorldScene({
 
   useFrame((_, delta) => {
     if (document.hidden || saveConflict.current) return;
-    const nextWorld = stepWorld(currentWorld.current, Math.min(delta, 0.1));
+    const { world: nextWorld, deaths } = stepWorld(currentWorld.current, Math.min(delta, 0.1));
     currentWorld.current = nextWorld;
-    observer.record(nextWorld);
+    observer.record(nextWorld, deaths);
     setWorld(nextWorld);
   });
 

@@ -10,7 +10,7 @@ import { updateWorldTime } from './systems/time';
 import { updateWeather } from './systems/Weather';
 import { SEEK_WATER_THIRST, updateCreatureWaterBehavior } from './systems/waterSeeking';
 import { updateWaterSources } from './systems/waterSourceLifecycle';
-import { updateCreatureLifeCycles } from './systems/lifeCycle';
+import { updateCreatureLifeCycles, type CreatureDeath } from './systems/lifeCycle';
 import { updateHunger } from './systems/hunger';
 import {
   shouldCreatureSeekFood,
@@ -26,7 +26,7 @@ import {
 export const stepWorld = (
   world: WorldState,
   delta: number,
-): WorldState => {
+): { world: WorldState; deaths: CreatureDeath[] } => {
   const time = updateWorldTime(world.time, delta);
   const weather = updateWeather(world.weather, delta * time.speed);
   const elapsedGameMinutes = delta * time.speed;
@@ -117,7 +117,7 @@ export const stepWorld = (
     weather,
     delta,
   );
-  const livingCreatures = updateCreatureLifeCycles(
+  const { creatures: livingCreatures, deaths } = updateCreatureLifeCycles(
     creatures,
     world.waterBasins,
     waterSources,
@@ -125,12 +125,15 @@ export const stepWorld = (
   );
 
   return {
-    ...world,
-    time,
-    weather,
-    creatures: livingCreatures,
-    grassBlades,
-    plantFoods,
-    waterSources,
+    world: {
+      ...world,
+      time,
+      weather,
+      creatures: livingCreatures,
+      grassBlades,
+      plantFoods,
+      waterSources,
+    },
+    deaths,
   };
 };
