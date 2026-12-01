@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import type { CreatureState } from '../../types/creature';
 import { createInitialStaminaProfile } from './fatigue';
 import { createInitialWanderDirection, createInitialWanderTimer } from './movement';
-import { FIELD_LIMIT, getCreatureHeightAtPosition } from './space';
+import { getCreatureHeightAtPosition } from './space';
 import type { WaterBasin, WaterSource } from '../../types/waterSource';
 
 export type CreatureLifeStage = 'CHILD' | 'ADULT' | 'OLD';
@@ -50,6 +50,7 @@ const createOffspring = (
   serial: number,
   waterBasins: WaterBasin[],
   waterSources: WaterSource[],
+  fieldLimit: number,
 ): CreatureState => {
   const angle = Math.random() * Math.PI * 2;
   const distance = OFFSPRING_DISTANCE + Math.random() * OFFSPRING_DISTANCE;
@@ -58,8 +59,8 @@ const createOffspring = (
     0,
     Math.sin(angle) * distance,
   ));
-  position.x = THREE.MathUtils.clamp(position.x, -FIELD_LIMIT, FIELD_LIMIT);
-  position.z = THREE.MathUtils.clamp(position.z, -FIELD_LIMIT, FIELD_LIMIT);
+  position.x = THREE.MathUtils.clamp(position.x, -fieldLimit, fieldLimit);
+  position.z = THREE.MathUtils.clamp(position.z, -fieldLimit, fieldLimit);
   position.y = getCreatureHeightAtPosition(position, waterBasins, waterSources);
   const staminaProfile = createInitialStaminaProfile(serial);
   const id = `creature_${serial}`;
@@ -143,6 +144,7 @@ export const updateCreatureLifeCycles = (
   creatures: CreatureState[],
   waterBasins: WaterBasin[],
   waterSources: WaterSource[],
+  fieldLimit: number,
   delta: number,
 ): { creatures: CreatureState[]; deaths: CreatureDeath[] } => {
   const livingCreatures: CreatureState[] = [];
@@ -208,6 +210,7 @@ export const updateCreatureLifeCycles = (
       serial,
       waterBasins,
       waterSources,
+      fieldLimit,
     ));
     usedIds.add(`creature_${serial}`);
     do {

@@ -8,7 +8,6 @@ import {
 } from '../../types/waterSource';
 import { isTooClose } from './spawning';
 import {
-  FIELD_LIMIT,
   getCreatureHeightAtPosition,
   getWaterBasinInteractionDistance,
   getXZDistance,
@@ -85,11 +84,11 @@ const createPauseTimer = (): number =>
   MIN_PAUSE_TIME + Math.random() * (MAX_PAUSE_TIME - MIN_PAUSE_TIME);
 
 // フィールド外へ出さない処理
-const clampToField = (position: THREE.Vector3): THREE.Vector3 =>
+const clampToField = (position: THREE.Vector3, fieldLimit: number): THREE.Vector3 =>
   new THREE.Vector3(
-    THREE.MathUtils.clamp(position.x, -FIELD_LIMIT, FIELD_LIMIT),
+    THREE.MathUtils.clamp(position.x, -fieldLimit, fieldLimit),
     position.y,
-    THREE.MathUtils.clamp(position.z, -FIELD_LIMIT, FIELD_LIMIT),
+    THREE.MathUtils.clamp(position.z, -fieldLimit, fieldLimit),
   );
 
 // 移動時に避ける対象を集める処理
@@ -184,10 +183,10 @@ const getObjectAvoidanceVector = (
     return avoidanceVector.add(offset.normalize().multiplyScalar(strength));
   }, new THREE.Vector3(0, 0, 0));
 
-const getFieldEdgeAvoidanceVector = (position: THREE.Vector3): THREE.Vector3 => {
+const getFieldEdgeAvoidanceVector = (position: THREE.Vector3, fieldLimit: number): THREE.Vector3 => {
   const avoidanceVector = new THREE.Vector3(0, 0, 0);
-  const minSafePosition = -FIELD_LIMIT + FIELD_EDGE_MARGIN;
-  const maxSafePosition = FIELD_LIMIT - FIELD_EDGE_MARGIN;
+  const minSafePosition = -fieldLimit + FIELD_EDGE_MARGIN;
+  const maxSafePosition = fieldLimit - FIELD_EDGE_MARGIN;
 
   if (position.x < minSafePosition) {
     avoidanceVector.x += (minSafePosition - position.x) / FIELD_EDGE_MARGIN;
@@ -212,10 +211,11 @@ const getSteeredDirection = (
   position: THREE.Vector3,
   wanderDirection: THREE.Vector3,
   obstacles: MovementObstacle[],
+  fieldLimit: number,
 ): THREE.Vector3 => {
   const objectAvoidance = getObjectAvoidanceVector(position, obstacles)
     .multiplyScalar(OBJECT_AVOIDANCE_WEIGHT);
-  const fieldEdgeAvoidance = getFieldEdgeAvoidanceVector(position)
+  const fieldEdgeAvoidance = getFieldEdgeAvoidanceVector(position, fieldLimit)
     .multiplyScalar(FIELD_EDGE_AVOIDANCE_WEIGHT);
   const steeredDirection = wanderDirection
     .clone()
@@ -233,9 +233,10 @@ const getEscapeDirection = (
   position: THREE.Vector3,
   obstacles: MovementObstacle[],
   fallbackDirection: THREE.Vector3,
+  fieldLimit: number,
 ): THREE.Vector3 => {
   const escapeDirection = getObjectAvoidanceVector(position, obstacles)
-    .add(getFieldEdgeAvoidanceVector(position));
+    .add(getFieldEdgeAvoidanceVector(position, fieldLimit));
 
   if (escapeDirection.lengthSq() > 0) {
     return escapeDirection.normalize();
@@ -263,6 +264,7 @@ const updateCreatureMovement = (
   creatures: CreatureState[],
   waterBasins: WaterBasin[],
   waterSources: WaterSource[],
+  fieldLimit: number,
   delta: number,
   config: MovementConfig,
 ): CreatureState => {
@@ -280,6 +282,7 @@ const updateCreatureMovement = (
     creature.position,
     desiredDirection,
     obstacles,
+    fieldLimit,
   );
   // 目標速度。いきなりこの速度にせず、下のlerpで現在速度から徐々に近づける。
   const desiredVelocity = steeredDirection
@@ -289,7 +292,7 @@ const updateCreatureMovement = (
   const velocity = creature.velocity.clone().lerp(desiredVelocity, steeringAmount);
   // 次の位置を計算
   const rawNextPosition = creature.position.clone().add(velocity.clone().multiplyScalar(delta));
-  const nextPosition = clampToField(rawNextPosition);
+  const nextPosition = clampToField(rawNextPosition, fieldLimit);
   const hitFieldEdge = !nextPosition.equals(rawNextPosition);
   nextPosition.y = getCreatureHeightAtPosition(nextPosition, waterBasins, waterSources);
   // 衝突判定
@@ -304,12 +307,14 @@ const updateCreatureMovement = (
       creature.position,
       obstacles,
       steeredDirection,
+      fieldLimit,
     );
     const escapeVelocity = escapeDirection
       .clone()
       .multiplyScalar(BASE_WANDER_SPEED * speedMultiplier * BLOCKED_ESCAPE_SPEED_MULTIPLIER);
     const escapePosition = clampToField(
       creature.position.clone().add(escapeVelocity.clone().multiplyScalar(delta)),
+      fieldLimit,
     );
     escapePosition.y = getCreatureHeightAtPosition(escapePosition, waterBasins, waterSources);
     const currentClearance = getMinimumClearanceRatio(creature.position, obstacles);
@@ -334,6 +339,7 @@ const updateCreatureMovement = (
     velocity.multiplyScalar(WATER_SPEED_MULTIPLIER);
     nextPosition.copy(clampToField(
       creature.position.clone().add(velocity.clone().multiplyScalar(delta)),
+      fieldLimit,
     ));
     nextPosition.y = getCreatureHeightAtPosition(nextPosition, waterBasins, waterSources);
   }
@@ -357,6 +363,7 @@ const updatePausedCreature = (
   creature: CreatureState,
   waterBasins: WaterBasin[],
   waterSources: WaterSource[],
+  fieldLimit: number,
   delta: number,
   nextWanderTimer: number,
 ): CreatureState => {
@@ -364,6 +371,7 @@ const updatePausedCreature = (
   const velocity = creature.velocity.clone().lerp(createZeroDirection(), brakingAmount);
   const position = clampToField(
     creature.position.clone().add(velocity.clone().multiplyScalar(delta)),
+    fieldLimit,
   );
   position.y = getCreatureHeightAtPosition(position, waterBasins, waterSources);
 
@@ -382,13 +390,14 @@ export const updateWanderingCreature = (
   creatures: CreatureState[],
   waterBasins: WaterBasin[],
   waterSources: WaterSource[],
+  fieldLimit: number,
   delta: number,
 ): CreatureState => {
   const wasPaused = isPausedDirection(creature.wanderDirection);
   const shouldChooseNextAction = creature.wanderTimer <= 0;
 
   if (shouldChooseNextAction && !wasPaused && Math.random() < PAUSE_CHANCE) {
-    return updatePausedCreature(creature, waterBasins, waterSources, delta, createPauseTimer());
+    return updatePausedCreature(creature, waterBasins, waterSources, fieldLimit, delta, createPauseTimer());
   }
 
   if (wasPaused && !shouldChooseNextAction) {
@@ -396,6 +405,7 @@ export const updateWanderingCreature = (
       creature,
       waterBasins,
       waterSources,
+      fieldLimit,
       delta,
       creature.wanderTimer - delta,
     );
@@ -414,6 +424,7 @@ export const updateWanderingCreature = (
     creatures,
     waterBasins,
     waterSources,
+    fieldLimit,
     delta,
     {
       nextWanderDirection: wanderDirection,
@@ -428,6 +439,7 @@ export const updateCreatureMovingTowardPosition = (
   creatures: CreatureState[],
   waterBasins: WaterBasin[],
   waterSources: WaterSource[],
+  fieldLimit: number,
   delta: number,
   options: MovementOptions = {},
 ): CreatureState => {
@@ -447,6 +459,7 @@ export const updateCreatureMovingTowardPosition = (
     creatures,
     waterBasins,
     waterSources,
+    fieldLimit,
     delta,
     {
       ...options,

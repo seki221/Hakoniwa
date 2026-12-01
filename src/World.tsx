@@ -13,6 +13,7 @@ import { ensureAnonymousSession } from './lib/auth';
 import { loadOrCreateWorld, saveWorld } from './lib/worldPersistence';
 import { createInitialWorld } from './simulation/createInitialWorld';
 import { stepWorld } from './simulation/stepWorld';
+import { LEGACY_FIELD_LIMIT } from './simulation/systems/space';
 import { formatError, WorldSaveConflict } from './lib/errors';
 import type { WorldState } from './types/world';
 import ObservationHud from './components/ObservationHud';
@@ -191,7 +192,9 @@ export default function World() {
           onPointerMissed={closeInspector}
           style={{ display: 'block' }}
           camera={{
-            position: [5, 5, 5],
+            position: (loadedWorld.state.fieldLimit ?? LEGACY_FIELD_LIMIT) > LEGACY_FIELD_LIMIT
+              ? [42, 60, 42]
+              : [5, 5, 5],
             fov: 50,
             near: 0.1,
             far: 2000,

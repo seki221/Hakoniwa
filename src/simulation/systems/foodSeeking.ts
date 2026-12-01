@@ -88,6 +88,7 @@ export const updateCreatureFoodBehavior = (
   plantFoods: PlantFood[],
   waterBasins: WaterBasin[],
   waterSources: WaterSource[],
+  fieldLimit: number,
   delta: number,
 ): FoodBehaviorResult => {
   const target = findNearestFood(creature, grassBlades, plantFoods);
@@ -99,6 +100,7 @@ export const updateCreatureFoodBehavior = (
         creatures,
         waterBasins,
         waterSources,
+        fieldLimit,
         delta,
       ),
       consumedFood: null,
@@ -129,6 +131,7 @@ export const updateCreatureFoodBehavior = (
     creatures,
     waterBasins,
     waterSources,
+    fieldLimit,
     delta,
   );
 

@@ -7,12 +7,12 @@ import {
   createInitialWanderTimer,
 } from './systems/movement';
 import {
-  FIELD_LIMIT,
+  INITIAL_FIELD_LIMIT,
   CREATURE_GROUND_Y,
   getCreatureHeightAtPosition,
   getWaterBasinInteractionDistance,
 } from './systems/space';
-import { findSpawnPosition, type SpawnObstacle } from './systems/spawning';
+import { findSpawnPosition, getQuadrantCenters, type SpawnObstacle } from './systems/spawning';
 import { createInitialStaminaProfile } from './systems/fatigue';
 import { createInitialWorldTime } from './systems/time';
 import { createInitialGrassBlades } from './systems/grassSpawning';
@@ -22,11 +22,14 @@ import { createInitialPlantFoods } from './systems/plantFoodSpawning';
 
 const MIN_SPACING = 2.5;
 const MAX_ATTEMPTS = 100;
-const CREATURE_COUNT = 20;
+const CREATURES_PER_GROUP = 5;
+const GROUP_SPAWN_RADIUS = 6;
+const GROUP_POSITION_VARIATION = 8;
 
 const createCreatures = (
   waterBasins: WaterBasin[],
   waterSources: WaterSource[],
+  fieldLimit: number,
 ): CreatureState[] => {
   const creatures: CreatureState[] = [];
   const occupiedAreas: SpawnObstacle[] = waterBasins.map((waterBasin) => ({
@@ -34,11 +37,22 @@ const createCreatures = (
     minDistance: getWaterBasinInteractionDistance(waterBasin),
   }));
 
-  for (let i = 0; i < CREATURE_COUNT; i++) {
+  const quadrantCenters = getQuadrantCenters(fieldLimit / 2);
+  const groupCenters = quadrantCenters.map(({ x, z }) => ({
+    x: x + (Math.random() * 2 - 1) * GROUP_POSITION_VARIATION,
+    z: z + (Math.random() * 2 - 1) * GROUP_POSITION_VARIATION,
+  }));
+  const spawnConfig = { maxAttempts: MAX_ATTEMPTS, y: CREATURE_GROUND_Y };
+  for (let i = 0; i < groupCenters.length * CREATURES_PER_GROUP; i++) {
+    const groupIndex = Math.floor(i / CREATURES_PER_GROUP);
     const spawnPosition = findSpawnPosition(occupiedAreas, {
-      fieldLimit: FIELD_LIMIT,
-      maxAttempts: MAX_ATTEMPTS,
-      y: CREATURE_GROUND_Y,
+      ...spawnConfig,
+      halfWidth: GROUP_SPAWN_RADIUS,
+      center: groupCenters[groupIndex],
+    }) ?? findSpawnPosition(occupiedAreas, {
+      ...spawnConfig,
+      halfWidth: fieldLimit / 2 - 1,
+      center: quadrantCenters[groupIndex],
     });
 
     if (!spawnPosition) {
@@ -86,12 +100,14 @@ const createCreatures = (
 };
 
 export const createInitialWorld = (): WorldState => {
-  const { waterBasins, waterSources } = createInitialWaterBodies();
-  const creatures = createCreatures(waterBasins, waterSources);
-  const grassBlades = createInitialGrassBlades(waterBasins);
+  const fieldLimit = INITIAL_FIELD_LIMIT;
+  const { waterBasins, waterSources } = createInitialWaterBodies(fieldLimit);
+  const creatures = createCreatures(waterBasins, waterSources, fieldLimit);
+  const grassBlades = createInitialGrassBlades(waterBasins, fieldLimit);
   const plantFoods = createInitialPlantFoods(grassBlades);
 
   return {
+    fieldLimit,
     creatures,
     grassBlades,
     plantFoods,

@@ -5,6 +5,7 @@ import type { WorldTime } from './WorldTime';
 import type { WeatherState } from './Weather';
 
 export type WorldState = {
+  fieldLimit?: number;
   creatures: CreatureState[];
   grassBlades: GrassBlade[];
   plantFoods: PlantFood[];

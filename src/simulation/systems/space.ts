@@ -8,7 +8,8 @@ import {
 } from '../../types/waterSource';
 import { getTerrainHeightAtPosition } from './environment';
 
-export const FIELD_LIMIT = 20;
+export const LEGACY_FIELD_LIMIT = 20;
+export const INITIAL_FIELD_LIMIT = 60;
 export const CREATURE_RADIUS = 0.6;
 export const CREATURE_TERRAIN_CLEARANCE = 0.02;
 export const WATER_SOURCE_CLEARANCE = 0.25;

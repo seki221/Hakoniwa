@@ -2,15 +2,12 @@ import * as THREE from 'three';
 import type { GrassBlade } from '../../types/vegetation';
 import type { WaterBasin } from '../../types/waterSource';
 import {
-  clamp,
   getDeterministicUnitValue,
   mix,
   sampleEnvironmentAt,
 } from './environment';
-import { FIELD_LIMIT } from './space';
-
-const GRASS_FIELD_LIMIT = FIELD_LIMIT + 8;
-const GRASS_CELL_SIZE = 1;
+const GRASS_CELL_SIZE = 2;
+const GRASS_PATCH_WIDTH = 0.82;
 const GRASS_ROOT_CLEARANCE = 0.015;
 const MIN_PATCH_DENSITY = 0.32;
 const MAX_BLADES_PER_PATCH = 6;
@@ -87,19 +84,20 @@ const createGrassBlade = (
 
 export const createInitialGrassBlades = (
   waterBasins: WaterBasin[],
+  fieldLimit: number,
 ): GrassBlade[] => {
   const grassBlades: GrassBlade[] = [];
-  const start = -GRASS_FIELD_LIMIT;
-  const cellsPerSide = Math.floor((GRASS_FIELD_LIMIT * 2) / GRASS_CELL_SIZE);
+  const patchSeed = Math.floor(Math.random() * 1_000_000);
+  const cellsPerSide = Math.floor((fieldLimit * 2) / GRASS_CELL_SIZE);
 
   for (let zIndex = 0; zIndex < cellsPerSide; zIndex += 1) {
     for (let xIndex = 0; xIndex < cellsPerSide; xIndex += 1) {
-      const cellX = start + xIndex * GRASS_CELL_SIZE;
-      const cellZ = start + zIndex * GRASS_CELL_SIZE;
+      const cellX = -fieldLimit + xIndex * GRASS_CELL_SIZE;
+      const cellZ = -fieldLimit + zIndex * GRASS_CELL_SIZE;
       const centerX = cellX + GRASS_CELL_SIZE * 0.5;
       const centerZ = cellZ + GRASS_CELL_SIZE * 0.5;
       const sample = sampleEnvironmentAt(centerX, centerZ, waterBasins);
-      const patchRoll = getCellRandom(xIndex, zIndex, 251);
+      const patchRoll = getCellRandom(xIndex, zIndex, patchSeed);
 
       if (!sample.isLand || sample.grassDensity < MIN_PATCH_DENSITY) {
         continue;
@@ -118,13 +116,11 @@ export const createInitialGrassBlades = (
       for (let bladeIndex = 0; bladeIndex < bladeCount; bladeIndex += 1) {
         const offsetSeed = bladeIndex * 17;
         const offsetX = (getCellRandom(xIndex, zIndex, 263 + offsetSeed) - 0.5)
-          * GRASS_CELL_SIZE
-          * 0.82;
+          * GRASS_PATCH_WIDTH;
         const offsetZ = (getCellRandom(xIndex, zIndex, 269 + offsetSeed) - 0.5)
-          * GRASS_CELL_SIZE
-          * 0.82;
-        const bladeX = clamp(centerX + offsetX, -GRASS_FIELD_LIMIT, GRASS_FIELD_LIMIT);
-        const bladeZ = clamp(centerZ + offsetZ, -GRASS_FIELD_LIMIT, GRASS_FIELD_LIMIT);
+          * GRASS_PATCH_WIDTH;
+        const bladeX = centerX + offsetX;
+        const bladeZ = centerZ + offsetZ;
         const blade = createGrassBlade(patchId, bladeIndex, bladeX, bladeZ, waterBasins);
 
         if (blade) {

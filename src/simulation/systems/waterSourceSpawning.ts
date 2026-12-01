@@ -5,13 +5,12 @@ import type {
   WaterSourceState,
   WaterTerrainKind,
 } from '../../types/waterSource';
-import { FIELD_LIMIT } from './space';
-import { findSpawnPosition, type SpawnObstacle } from './spawning';
+import { findSpawnPosition, getQuadrantCenters, type SpawnObstacle } from './spawning';
 
 const WATER_BASIN_Y = 0.02;
 const MAX_ATTEMPTS = 100;
 const SPRING_COUNT = 7;
-const SPRING_FIELD_LIMIT = FIELD_LIMIT - 2;
+const SPRING_EDGE_MARGIN = 3;
 const SPRING_MIN_SPACING = 3.2;
 const SPRING_CAPACITY = 24;
 const SPRING_MIN_SIZE = 1;
@@ -19,6 +18,8 @@ const SPRING_MAX_SIZE = 3;
 const SPRING_SPAWN_CLEARANCE = 0.45;
 const DEFAULT_FILL_RATIO = 0.85;
 const POLLUTED_FILL_RATIO = 0.45;
+const POND_SIZE: [number, number] = [8, 8];
+const POND_POSITION_VARIATION = 16;
 
 const FIXED_WATER_BASIN_LAYOUT = [
   { id: 'waterbasin_lake_0', sourceId: 'watersource_lake_0', x: -5, z: -5, size: [20, 20] },
@@ -125,15 +126,42 @@ const chooseSpringState = (terrainKind: WaterTerrainKind): WaterSourceState => {
   return Math.random() < 0.18 ? 'POLLUTED' : 'CLEAN';
 };
 
+const createRegionalPonds = (fieldLimit: number, fixedWaterBodies: WaterBody[]): WaterBody[] => {
+  const occupiedAreas = fixedWaterBodies.map(({ basin }) => getWaterBasinSpawnObstacle(basin, POND_SIZE));
+  return getQuadrantCenters(fieldLimit / 2).flatMap((center, index) => {
+    const position = findSpawnPosition(occupiedAreas, {
+      halfWidth: POND_POSITION_VARIATION,
+      maxAttempts: MAX_ATTEMPTS,
+      y: WATER_BASIN_Y,
+      center,
+    });
+    if (!position) return [];
+
+    const pond = createWaterBody(
+      `waterbasin_pond_${index}`,
+      `watersource_pond_${index}`,
+      position,
+      POND_SIZE,
+      'POND',
+      'CLEAN',
+      SPRING_CAPACITY,
+      DEFAULT_FILL_RATIO,
+    );
+    occupiedAreas.push(getWaterBasinSpawnObstacle(pond.basin, POND_SIZE));
+    return [pond];
+  });
+};
+
 const createSpringWaterBodies = (
   occupiedAreas: SpawnObstacle[],
+  fieldLimit: number,
 ): WaterBody[] => {
   const springs: WaterBody[] = [];
 
   for (let i = 0; i < SPRING_COUNT; i++) {
     const size = chooseSpringSize();
     const spawnPosition = findSpawnPosition(occupiedAreas, {
-      fieldLimit: SPRING_FIELD_LIMIT,
+      halfWidth: fieldLimit - SPRING_EDGE_MARGIN,
       maxAttempts: MAX_ATTEMPTS,
       y: WATER_BASIN_Y,
     });
@@ -166,13 +194,15 @@ const createSpringWaterBodies = (
   return springs;
 };
 
-export const createInitialWaterBodies = (): InitialWaterBodies => {
+export const createInitialWaterBodies = (fieldLimit: number): InitialWaterBodies => {
   const fixedWaterBodies = createFixedWaterBodies();
-  const occupiedAreas: SpawnObstacle[] = fixedWaterBodies.map((waterBody) =>
+  const regionalPonds = createRegionalPonds(fieldLimit, fixedWaterBodies);
+  const permanentWaterBodies = [...fixedWaterBodies, ...regionalPonds];
+  const occupiedAreas: SpawnObstacle[] = permanentWaterBodies.map((waterBody) =>
     getWaterBasinSpawnObstacle(waterBody.basin, [SPRING_MAX_SIZE, SPRING_MAX_SIZE]));
-  const springWaterBodies = createSpringWaterBodies(occupiedAreas);
+  const springWaterBodies = createSpringWaterBodies(occupiedAreas, fieldLimit);
   const waterBodies = [
-    ...fixedWaterBodies,
+    ...permanentWaterBodies,
     ...springWaterBodies,
   ];
 

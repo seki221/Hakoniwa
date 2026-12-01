@@ -1,15 +1,19 @@
 import * as THREE from 'three';
 
 export type SpawnConfig = {
-  fieldLimit: number;
+  halfWidth: number;
   maxAttempts: number;
   y: number;
+  center?: { x: number; z: number };
 };
 
 export type SpawnObstacle = {
   position: THREE.Vector3;
   minDistance: number;
 };
+
+export const getQuadrantCenters = (offset: number) =>
+  [-offset, offset].flatMap((x) => [-offset, offset].map((z) => ({ x, z })));
 
 export const isTooClose = (
   pos1: THREE.Vector3,
@@ -27,8 +31,8 @@ export const findSpawnPosition = (
   config: SpawnConfig,
 ): THREE.Vector3 | null => {
   for (let attempt = 0; attempt < config.maxAttempts; attempt++) {
-    const randomX = (Math.random() * 2 - 1) * config.fieldLimit;
-    const randomZ = (Math.random() * 2 - 1) * config.fieldLimit;
+    const randomX = (config.center?.x ?? 0) + (Math.random() * 2 - 1) * config.halfWidth;
+    const randomZ = (config.center?.z ?? 0) + (Math.random() * 2 - 1) * config.halfWidth;
     const candidatePos = new THREE.Vector3(randomX, config.y, randomZ);
     const isOccupied = occupiedAreas.some((area) =>
       isTooClose(candidatePos, area.position, area.minDistance),

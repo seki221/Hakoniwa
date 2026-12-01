@@ -168,6 +168,7 @@ const headToWaterSource = (
   waterBasins: WaterBasin[],
   waterSources: WaterSource[],
   waterTarget: WaterTarget,
+  fieldLimit: number,
   delta: number,
 ): CreatureState => {
   if (isAtWaterSource(creature, waterTarget.basin)) {
@@ -186,6 +187,7 @@ const headToWaterSource = (
     creatures,
     waterBasins,
     waterSources,
+    fieldLimit,
     delta,
     {
       ignoredObstacleIds: [waterTarget.source.id],
@@ -204,6 +206,7 @@ export const updateCreatureWaterBehavior = (
   creatures: CreatureState[],
   waterBasins: WaterBasin[],
   waterSources: WaterSource[],
+  fieldLimit: number,
   delta: number,
 ): CreatureState => {
   const shouldSeekWater =
@@ -220,6 +223,7 @@ export const updateCreatureWaterBehavior = (
       creatures,
       waterBasins,
       waterSources,
+      fieldLimit,
       delta,
     );
   }
@@ -232,6 +236,7 @@ export const updateCreatureWaterBehavior = (
       creatures,
       waterBasins,
       waterSources,
+      fieldLimit,
       delta,
     );
   }
@@ -239,10 +244,10 @@ export const updateCreatureWaterBehavior = (
   if (creature.state === 'DRINKING') {
     return isAtWaterSource(creature, waterTarget.basin)
       ? drinkFromWaterSource(creature, waterTarget.source, delta)
-      : headToWaterSource(creature, creatures, waterBasins, waterSources, waterTarget, delta);
+      : headToWaterSource(creature, creatures, waterBasins, waterSources, waterTarget, fieldLimit, delta);
   }
 
-  return headToWaterSource(creature, creatures, waterBasins, waterSources, waterTarget, delta);
+  return headToWaterSource(creature, creatures, waterBasins, waterSources, waterTarget, fieldLimit, delta);
 };
 
 export const shouldCreatureSeekWater = (creature: CreatureState): boolean =>

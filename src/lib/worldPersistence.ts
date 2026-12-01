@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { User } from '@supabase/supabase-js';
 import type { WorldState } from '../types/world';
+import { TERRAIN_SIZE } from '../simulation/systems/environment';
 import { supabase } from './supabase';
 import { WorldSaveConflict } from './errors';
 
@@ -90,6 +91,9 @@ const isStoredWorld = (value: unknown): value is StoredWorldState => {
 
   const candidate = value as Partial<StoredWorldState>;
   return Array.isArray(candidate.creatures)
+    && (candidate.fieldLimit === undefined || (
+      Number.isFinite(candidate.fieldLimit) && candidate.fieldLimit > 0 && candidate.fieldLimit <= TERRAIN_SIZE / 2
+    ))
     && Array.isArray(candidate.grassBlades)
     && Array.isArray(candidate.plantFoods)
     && Array.isArray(candidate.waterBasins)

@@ -6,6 +6,7 @@ import {
   updateStaminaAfterActivity,
 } from './systems/fatigue';
 import { updateThirst } from './systems/thirst';
+import { LEGACY_FIELD_LIMIT } from './systems/space';
 import { updateWorldTime } from './systems/time';
 import { updateWeather } from './systems/Weather';
 import { SEEK_WATER_THIRST, updateCreatureWaterBehavior } from './systems/waterSeeking';
@@ -27,6 +28,7 @@ export const stepWorld = (
   world: WorldState,
   delta: number,
 ): { world: WorldState; deaths: CreatureDeath[] } => {
+  const fieldLimit = world.fieldLimit ?? LEGACY_FIELD_LIMIT;
   const time = updateWorldTime(world.time, delta);
   const weather = updateWeather(world.weather, delta * time.speed);
   const elapsedGameMinutes = delta * time.speed;
@@ -59,6 +61,7 @@ export const stepWorld = (
             movementContext,
             world.waterBasins,
             world.waterSources,
+            fieldLimit,
             delta,
           );
         } else if (shouldCreatureSeekFood(creature)) {
@@ -69,6 +72,7 @@ export const stepWorld = (
             plantFoods,
             world.waterBasins,
             world.waterSources,
+            fieldLimit,
             delta,
           );
           updatedCreature = foodResult.creature;
@@ -92,6 +96,7 @@ export const stepWorld = (
             movementContext,
             world.waterBasins,
             world.waterSources,
+            fieldLimit,
             delta,
           );
         }
@@ -121,6 +126,7 @@ export const stepWorld = (
     creatures,
     world.waterBasins,
     waterSources,
+    fieldLimit,
     delta,
   );
 

@@ -64,6 +64,7 @@ try {
   page.on('pageerror', (error) => errors.push(error.message));
   // A reproducible visual fixture, including one death, loaded through the real read path.
   const fixture = createInitialWorld();
+  delete fixture.fieldLimit; // Use the original close-up camera for the hover fixture.
   fixture.waterBasins = [];
   fixture.waterSources = [];
   fixture.creatures = fixture.creatures.map((creature, index) => {
