@@ -1,4 +1,4 @@
-import { useSyncExternalStore } from 'react';
+import { useId, useState, useSyncExternalStore } from 'react';
 import { ConnectionOverlay, type ConnectionStatus } from './ConnectionOverlay';
 import { formatWorldTime, type ObservationEvent, type WorldObserver } from '../simulation/observation';
 
@@ -32,10 +32,27 @@ type ObservationHudProps = {
 };
 
 export default function ObservationHud({ observer, status, errorMessage, onSelect }: ObservationHudProps) {
+  const [isOpen, setIsOpen] = useState(true);
+  const contentId = useId();
   const { world, creatures, events, births, deaths } = useSyncExternalStore(observer.subscribe, observer.getSnapshot);
   return (
-    <aside className="observation-hud" aria-label="箱庭の観察">
-      <div className="observation-hud__heading"><span>HAKONIWA</span><span>観察</span></div>
+    <aside className={`observation-hud${isOpen ? '' : ' observation-hud--collapsed'}`} aria-label="箱庭の観察">
+      <div className="observation-hud__heading">
+        {isOpen && <><span>HAKONIWA</span><span>観察</span></>}
+        <button
+          type="button"
+          className="observation-hud__toggle"
+          aria-label={isOpen ? '観察モニターを閉じる' : '観察モニターを開く'}
+          aria-expanded={isOpen}
+          aria-controls={contentId}
+          onClick={() => setIsOpen((previous) => !previous)}
+        >
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
+            <path d="M4 6h16M4 12h16M4 18h16" />
+          </svg>
+        </button>
+      </div>
+      <div id={contentId} hidden={!isOpen}>
       <div className="observation-hud__time">{formatWorldTime(world.time)}</div>
       <div className="observation-hud__summary">
         <span>生存 <strong>{creatures.length}</strong>体</span>
@@ -67,6 +84,7 @@ export default function ObservationHud({ observer, status, errorMessage, onSelec
         <p className="observation-note">この起動中の最新100件。初期個体は出生に数えません。</p>
       </details>
       <p className="observation-note">個体にカーソルで詳細 · クリックで固定 · Escで閉じる</p>
+      </div>
     </aside>
   );
 }

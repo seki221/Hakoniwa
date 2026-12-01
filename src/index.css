@@ -115,6 +115,22 @@ body {
   letter-spacing: 0.16em;
 }
 
+.observation-hud__heading > :nth-child(2) { margin-left: auto; }
+
+.observation-hud .observation-hud__toggle {
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+}
+
+.observation-hud.observation-hud--collapsed {
+  width: auto;
+  padding: 4px;
+}
+
 .observation-hud__time {
   margin-top: 3px;
   font-size: 22px;
