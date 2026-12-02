@@ -107,6 +107,11 @@ const isStoredWorld = (value: unknown): value is StoredWorldState => {
     && [candidate.time.day, candidate.time.hour, candidate.time.minute].every(Number.isFinite)
     && candidate.creatures.every((creature) => creature &&
       [creature.age, creature.lifeExpectancy, creature.hunger, creature.thirst, creature.stamina].every(Number.isFinite)
+      && (creature.knownWaterSources === undefined || (
+        Array.isArray(creature.knownWaterSources)
+        && creature.knownWaterSources.every((entry) => entry && typeof entry.sourceId === 'string'
+          && (entry.learnedBy === 'DISCOVERED' || entry.learnedBy === 'SHARED'))
+      ))
       && creature.staminaProfile
       && ['maxStamina', 'forcedRestRatio', 'restedRatio', 'daytimeDistanceCost', 'daytimeSpeedCost', 'nightRecoveryRate', 'restRecoveryRate']
         .every((key) => Number.isFinite(creature.staminaProfile[key as keyof typeof creature.staminaProfile]))

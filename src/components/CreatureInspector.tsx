@@ -37,6 +37,7 @@ export const CreatureInspectorPanel = memo(function CreatureInspectorPanel({
   const record = active ?? snapshot.events.find((event) => event.subject.key === selection.key)?.subject;
   if (!record) return null;
   const c = record.creature;
+  const knownWaterSources = c.knownWaterSources ?? [];
   const relatedEvents = snapshot.events.filter((event) =>
     event.subject.key === selection.key || event.parentKeys.includes(selection.key));
   const vector = (v: CreatureState['position']) => `${v.x.toFixed(2)}, ${v.y.toFixed(2)}, ${v.z.toFixed(2)}`;
@@ -74,7 +75,19 @@ export const CreatureInspectorPanel = memo(function CreatureInspectorPanel({
             <dt>パートナー</dt><dd>{c.partnerId ?? 'なし'}</dd>
             <dt>集落 / 住居ID</dt><dd>{c.settlementid} / {c.homeid}</dd>
             <dt>出産判定タイマー</dt><dd>{c.reproductionTimer.toFixed(1)} 実秒</dd>
-          </dl><p className="observation-note">住居への入退室・資源の記憶と伝達は未実装です。</p>
+          </dl><p className="observation-note">住居への入退室は未実装です。</p>
+        </details>
+        <details className="observation-disclosure">
+          <summary>記憶している水場 <span>{knownWaterSources.length}</span></summary>
+          {knownWaterSources.length > 0 ? (
+            <dl className="creature-properties">
+              {knownWaterSources.map(({ sourceId, learnedBy }) => (
+                <div className="creature-properties__pair" key={sourceId}>
+                  <dt>{sourceId}</dt><dd>{learnedBy === 'DISCOVERED' ? '自分で発見' : '仲間から聞いた'}</dd>
+                </div>
+              ))}
+            </dl>
+          ) : <p className="observation-note">覚えている水場はありません。</p>}
         </details>
         <details className="observation-disclosure"><summary>移動・疲労の内部値</summary>
           <dl className="creature-properties">

@@ -11,6 +11,7 @@ import { updateWorldTime } from './systems/time';
 import { updateWeather } from './systems/Weather';
 import { SEEK_WATER_THIRST, updateCreatureWaterBehavior } from './systems/waterSeeking';
 import { updateWaterSources } from './systems/waterSourceLifecycle';
+import { getDrinkableWaterTargets, updateWaterKnowledge } from './systems/waterKnowledge';
 import { updateCreatureLifeCycles, type CreatureDeath } from './systems/lifeCycle';
 import { updateHunger } from './systems/hunger';
 import {
@@ -32,7 +33,14 @@ export const stepWorld = (
   const time = updateWorldTime(world.time, delta);
   const weather = updateWeather(world.weather, delta * time.speed);
   const elapsedGameMinutes = delta * time.speed;
-  const needyCreatures = world.creatures.map((creature) =>
+  const drinkableWaterTargets = getDrinkableWaterTargets(world.waterBasins, world.waterSources);
+  const shouldUpdateWaterKnowledge = world.time.tick === 0
+    || Math.floor(time.elapsedSeconds) > Math.floor(world.time.elapsedSeconds)
+    || world.creatures.some((creature) => creature.knownWaterSources === undefined);
+  const informedCreatures = shouldUpdateWaterKnowledge
+    ? updateWaterKnowledge(world.creatures, drinkableWaterTargets)
+    : world.creatures;
+  const needyCreatures = informedCreatures.map((creature) =>
     updateHunger(
       updateThirst(creature, elapsedGameMinutes),
       elapsedGameMinutes,
@@ -61,6 +69,7 @@ export const stepWorld = (
             movementContext,
             world.waterBasins,
             world.waterSources,
+            drinkableWaterTargets,
             fieldLimit,
             delta,
           );
@@ -96,6 +105,7 @@ export const stepWorld = (
             movementContext,
             world.waterBasins,
             world.waterSources,
+            drinkableWaterTargets,
             fieldLimit,
             delta,
           );

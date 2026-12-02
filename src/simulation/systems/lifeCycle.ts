@@ -75,6 +75,7 @@ const createOffspring = (
     wanderDirection: createInitialWanderDirection(),
     wanderTimer: createInitialWanderTimer(),
     targetWaterSourceId: null,
+    knownWaterSources: [],
     targetFoodId: null,
     stamina: staminaProfile.maxStamina,
     staminaProfile,

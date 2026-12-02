@@ -20,6 +20,11 @@ export type CreatureStaminaProfile = {
   restRecoveryRate: number;
 };
 
+export type KnownWaterSource = {
+  sourceId: string;
+  learnedBy: 'DISCOVERED' | 'SHARED';
+};
+
 export type CreatureState = {
   id: string;
   name: string;
@@ -31,6 +36,7 @@ export type CreatureState = {
   wanderDirection: THREE.Vector3;
   wanderTimer: number;
   targetWaterSourceId: string | null;
+  knownWaterSources?: KnownWaterSource[];
   targetFoodId: string | null;
   type: 'CREATURE';
   hp: number;

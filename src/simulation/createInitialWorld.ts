@@ -73,6 +73,7 @@ const createCreatures = (
       wanderDirection: createInitialWanderDirection(),
       wanderTimer: createInitialWanderTimer(),
       targetWaterSourceId: null,
+      knownWaterSources: [],
       targetFoodId: null,
       type: 'CREATURE',
       hp: 100,

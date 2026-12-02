@@ -1,11 +1,7 @@
 import * as THREE from 'three';
 import type { CreatureState } from '../../types/creature';
-import {
-  getWaterBasinBySource,
-  isDrinkableWaterSource,
-  type WaterBasin,
-  type WaterSource,
-} from '../../types/waterSource';
+import type { WaterBasin, WaterSource } from '../../types/waterSource';
+import type { DrinkableWaterTarget } from './waterKnowledge';
 import {
   createInitialWanderDirection,
   createInitialWanderTimer,
@@ -21,82 +17,23 @@ export const SEEK_WATER_THIRST = 15;
 export const DRINK_RATE = 10;
 const FULLY_REHYDRATED_THIRST = 0;
 
-type WaterTarget = {
-  basin: WaterBasin;
-  source: WaterSource;
-};
-
-const isDrinkableWaterTarget = (
-  waterSource: WaterSource,
-  waterBasin: WaterBasin,
-): boolean =>
-  isDrinkableWaterSource(waterSource)
-  && (
-    waterBasin.terrainKind === 'POND'
-    || waterBasin.terrainKind === 'RIVER'
-  );
-
-const findNearestWaterSource = (
-  creature: CreatureState,
-  waterBasins: WaterBasin[],
-  waterSources: WaterSource[],
-): WaterTarget | null => {
-  const availableWaterTargets = waterSources
-    .reduce<WaterTarget[]>((targets, waterSource) => {
-      const waterBasin = getWaterBasinBySource(waterSource, waterBasins);
-
-      if (!waterBasin || !isDrinkableWaterTarget(waterSource, waterBasin)) {
-        return targets;
-      }
-
-      return [
-        ...targets,
-        {
-          basin: waterBasin,
-          source: waterSource,
-        },
-      ];
-    }, []);
-
-  if (availableWaterTargets.length === 0) {
-    return null;
-  }
-
-  return availableWaterTargets.reduce((nearestWaterTarget, waterTarget) => {
-    const nearestDistance = getXZDistance(
-      creature.position,
-      nearestWaterTarget.basin.position,
-    );
-    const waterTargetDistance = getXZDistance(
-      creature.position,
-      waterTarget.basin.position,
-    );
-
-    return waterTargetDistance < nearestDistance
-      ? waterTarget
-      : nearestWaterTarget;
-  });
-};
-
 const getTargetWaterSource = (
   creature: CreatureState,
-  waterBasins: WaterBasin[],
-  waterSources: WaterSource[],
-): WaterTarget | null => {
-  const currentTargetWaterSource = waterSources.find((waterSource) =>
-    waterSource.id === creature.targetWaterSourceId);
-  const currentTargetWaterBasin = currentTargetWaterSource
-    ? getWaterBasinBySource(currentTargetWaterSource, waterBasins)
-    : null;
+  targets: DrinkableWaterTarget[],
+): DrinkableWaterTarget | null => {
+  let nearest: DrinkableWaterTarget | null = null;
+  let nearestDistance = Infinity;
+  for (const target of targets) {
+    if (!creature.knownWaterSources?.some(({ sourceId }) => sourceId === target.source.id)) continue;
+    if (target.source.id === creature.targetWaterSourceId) return target;
 
-  return currentTargetWaterSource
-    && currentTargetWaterBasin
-    && isDrinkableWaterTarget(currentTargetWaterSource, currentTargetWaterBasin)
-    ? {
-      basin: currentTargetWaterBasin,
-      source: currentTargetWaterSource,
+    const distance = getXZDistance(creature.position, target.basin.position);
+    if (distance < nearestDistance) {
+      nearest = target;
+      nearestDistance = distance;
     }
-    : findNearestWaterSource(creature, waterBasins, waterSources);
+  }
+  return nearest;
 };
 
 const isAtWaterSource = (
@@ -167,7 +104,7 @@ const headToWaterSource = (
   creatures: CreatureState[],
   waterBasins: WaterBasin[],
   waterSources: WaterSource[],
-  waterTarget: WaterTarget,
+  waterTarget: DrinkableWaterTarget,
   fieldLimit: number,
   delta: number,
 ): CreatureState => {
@@ -206,15 +143,11 @@ export const updateCreatureWaterBehavior = (
   creatures: CreatureState[],
   waterBasins: WaterBasin[],
   waterSources: WaterSource[],
+  drinkableWaterTargets: DrinkableWaterTarget[],
   fieldLimit: number,
   delta: number,
 ): CreatureState => {
-  const shouldSeekWater =
-    creature.state === 'HEADING_TO_WATER'
-    || creature.state === 'DRINKING'
-    || creature.thirst >= SEEK_WATER_THIRST;
-
-  if (!shouldSeekWater) {
+  if (!shouldCreatureSeekWater(creature)) {
     return updateWanderingCreature(
       {
         ...creature,
@@ -228,11 +161,11 @@ export const updateCreatureWaterBehavior = (
     );
   }
 
-  const waterTarget = getTargetWaterSource(creature, waterBasins, waterSources);
+  const waterTarget = getTargetWaterSource(creature, drinkableWaterTargets);
 
   if (!waterTarget) {
     return updateWanderingCreature(
-      setWandering(creature),
+      { ...creature, state: 'WANDERING', targetWaterSourceId: null, targetFoodId: null },
       creatures,
       waterBasins,
       waterSources,
