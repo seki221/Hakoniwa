@@ -14,6 +14,7 @@ import { MAX_SATIETY } from './hunger';
 export const SEEK_FOOD_SATIETY = 65;
 const GRASS_NUTRITION = 35;
 const EATING_DISTANCE = 0.9;
+export const MEAL_DURATION_SECONDS = 1;
 
 export type FoodBehaviorResult = {
   creature: CreatureState;
@@ -31,6 +32,7 @@ const setWandering = (creature: CreatureState): CreatureState => ({
   ...creature,
   state: 'WANDERING',
   targetFoodId: null,
+  mealTimeRemaining: 0,
   wanderDirection: createInitialWanderDirection(),
   wanderTimer: createInitialWanderTimer(),
 });
@@ -91,12 +93,23 @@ export const updateCreatureFoodBehavior = (
   fieldLimit: number,
   delta: number,
 ): FoodBehaviorResult => {
+  if (creature.state === 'EATING') {
+    const mealTimeRemaining = (creature.mealTimeRemaining ?? 0) - delta;
+    if (mealTimeRemaining > 0) {
+      return { creature: { ...creature, mealTimeRemaining }, consumedFood: null };
+    }
+  }
+
+  if (creature.hunger > SEEK_FOOD_SATIETY) {
+    return { creature: setWandering(creature), consumedFood: null };
+  }
+
   const target = findNearestFood(creature, grassBlades, plantFoods);
 
   if (!target) {
     return {
       creature: updateWanderingCreature(
-        setWandering(creature),
+        creature.state === 'WANDERING' ? creature : setWandering(creature),
         creatures,
         waterBasins,
         waterSources,
@@ -114,6 +127,7 @@ export const updateCreatureFoodBehavior = (
         hunger: Math.min(MAX_SATIETY, creature.hunger + target.nutrition),
         velocity: new THREE.Vector3(),
         state: 'EATING',
+        mealTimeRemaining: MEAL_DURATION_SECONDS,
         targetFoodId: null,
       },
       consumedFood: { kind: target.kind, id: target.id },
@@ -124,6 +138,7 @@ export const updateCreatureFoodBehavior = (
     {
       ...creature,
       state: 'HEADING_TO_FOOD',
+      mealTimeRemaining: 0,
       targetFoodId: target.id,
       targetWaterSourceId: null,
     },

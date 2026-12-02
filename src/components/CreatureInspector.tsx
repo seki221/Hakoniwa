@@ -79,6 +79,7 @@ export const CreatureInspectorPanel = memo(function CreatureInspectorPanel({
         </details>
         <details className="observation-disclosure">
           <summary>記憶している水場 <span>{knownWaterSources.length}</span></summary>
+          {c.familiarWaterSourceId && <p className="observation-note">前回飲み終えた水場: {c.familiarWaterSourceId}</p>}
           {knownWaterSources.length > 0 ? (
             <dl className="creature-properties">
               {knownWaterSources.map(({ sourceId, learnedBy }) => (

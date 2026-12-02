@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type { CreatureState } from '../../types/creature';
 import type { WaterBasin, WaterSource } from '../../types/waterSource';
 import type { DrinkableWaterTarget } from './waterKnowledge';
+import { DEHYDRATED_THIRST } from './thirst';
 import {
   createInitialWanderDirection,
   createInitialWanderTimer,
@@ -16,6 +17,7 @@ import {
 export const SEEK_WATER_THIRST = 15;
 export const DRINK_RATE = 10;
 const FULLY_REHYDRATED_THIRST = 0;
+const FAMILIAR_WATER_EXTRA_DISTANCE = 4;
 
 const getTargetWaterSource = (
   creature: CreatureState,
@@ -23,17 +25,29 @@ const getTargetWaterSource = (
 ): DrinkableWaterTarget | null => {
   let nearest: DrinkableWaterTarget | null = null;
   let nearestDistance = Infinity;
+  let familiar: DrinkableWaterTarget | null = null;
+  let familiarDistance = Infinity;
+  const isDehydrated = creature.thirst >= DEHYDRATED_THIRST;
   for (const target of targets) {
     if (!creature.knownWaterSources?.some(({ sourceId }) => sourceId === target.source.id)) continue;
-    if (target.source.id === creature.targetWaterSourceId) return target;
+    if (target.source.id === creature.targetWaterSourceId && (!isDehydrated || creature.state === 'DRINKING')) {
+      return target;
+    }
 
-    const distance = getXZDistance(creature.position, target.basin.position);
+    const distance = Math.max(0, getXZDistance(creature.position, target.basin.position)
+      - getWaterBasinInteractionDistance(target.basin));
     if (distance < nearestDistance) {
       nearest = target;
       nearestDistance = distance;
     }
+    if (target.source.id === creature.familiarWaterSourceId) {
+      familiar = target;
+      familiarDistance = distance;
+    }
   }
-  return nearest;
+  return !isDehydrated && familiar && familiarDistance <= nearestDistance + FAMILIAR_WATER_EXTRA_DISTANCE
+    ? familiar
+    : nearest;
 };
 
 const isAtWaterSource = (
@@ -86,6 +100,7 @@ const drinkFromWaterSource = (
     return setWandering({
       ...creature,
       thirst,
+      familiarWaterSourceId: waterSource.id,
       velocity: new THREE.Vector3(0, 0, 0),
     });
   }

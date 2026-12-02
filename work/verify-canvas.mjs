@@ -52,7 +52,7 @@ assert.equal(observer.getSnapshot().births, 61);
 assert.equal(observer.getSnapshot().deaths, 61);
 unsubscribe();
 assert.match(describeCreatureBehavior({ ...first, state: 'RESTING', thirst: 20 }), /目標が解除/);
-assert.match(describeCreatureBehavior({ ...first, state: 'EATING', hunger: 100 }), /探し続ける/);
+assert.match(describeCreatureBehavior({ ...first, state: 'EATING', hunger: 100 }), /その場に留まって/);
 assert.match(describeCreatureBehavior({ ...first, state: 'WANDERING', thirst: 0, wanderDirection: new first.position.constructor() }), /立ち止まり/);
 
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE_PATH || 'playwright');

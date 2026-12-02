@@ -86,6 +86,8 @@ await ensureAnonymousSession();
 assert.equal(signups, 2, 'a resolved user is not cached after logout');
 const world = createInitialWorld();
 world.creatures[0].knownWaterSources = [{ sourceId: world.waterSources[0].id, learnedBy: 'SHARED' }];
+world.creatures[0].familiarWaterSourceId = world.waterSources[0].id;
+world.creatures[0].mealTimeRemaining = 0.5;
 world.time.tick = 10;
 await saveWorld(7, world);
 await saveWorld(7, world);
@@ -101,14 +103,28 @@ const loaded = await loadOrCreateWorld({ id: 'test-user' }, () => { throw Error(
 assert.equal(loaded.world.time.tick, 17);
 assert.equal(loaded.world.fieldLimit, world.fieldLimit, 'new worlds retain their field bounds');
 assert.deepEqual(loaded.world.creatures[0].knownWaterSources, world.creatures[0].knownWaterSources);
+assert.equal(loaded.world.creatures[0].familiarWaterSourceId, world.creatures[0].familiarWaterSourceId);
+assert.equal(loaded.world.creatures[0].mealTimeRemaining, 0.5);
 assert.equal(typeof loaded.world.creatures[0].position.distanceTo, 'function', 'vectors survive round-trip');
 const legacySnapshot = snapshots.find((snapshot) => snapshot.tick === 17).state;
 delete legacySnapshot.fieldLimit;
-for (const creature of legacySnapshot.creatures) delete creature.knownWaterSources;
+for (const creature of legacySnapshot.creatures) {
+  delete creature.knownWaterSources;
+  delete creature.familiarWaterSourceId;
+  delete creature.mealTimeRemaining;
+}
 const legacy = await loadOrCreateWorld({ id: 'test-user' }, () => { throw Error('must not reinitialize'); });
 assert.equal(legacy.world.fieldLimit, undefined, 'old snapshots load without field bounds');
 assert.equal(legacy.world.creatures[0].knownWaterSources, undefined, 'old snapshots load without water knowledge');
 assert.equal(legacy.world.time.tick, 17);
+for (const tampering of [{ mealTimeRemaining: 3600 }, { mealTimeRemaining: -1 }, { familiarWaterSourceId: {} }]) {
+  const invalidState = structuredClone(legacySnapshot);
+  Object.assign(invalidState.creatures[0], tampering);
+  snapshots = [{ id: 90, tick: 18, state: invalidState }];
+  const beforeLoad = calls.length;
+  await assert.rejects(loadOrCreateWorld({ id: 'test-user' }, () => { throw Error('must not reinitialize'); }), /形式が不正/);
+  assert.ok(calls.slice(beforeLoad).every(({ method }) => method === 'GET'), 'invalid fields do not trigger writes');
+}
 snapshots = [{ id: 90, tick: 18, state: { creatures: [] } }];
 await assert.rejects(loadOrCreateWorld({ id: 'test-user' }, createInitialWorld), /形式が不正/);
 assert.equal(snapshots.length, 1, 'invalid save is preserved');

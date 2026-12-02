@@ -7,6 +7,7 @@ import {
   type WaterSource,
 } from '../../types/waterSource';
 import { isTooClose } from './spawning';
+import { DEHYDRATED_THIRST } from './thirst';
 import {
   getCreatureHeightAtPosition,
   getWaterBasinInteractionDistance,
@@ -36,8 +37,6 @@ const FIELD_EDGE_AVOIDANCE_WEIGHT = 1.6;
 const NORMAL_SPEED_MULTIPLIER = 1;
 // 水中では歩行時より抵抗を受ける
 const WATER_SPEED_MULTIPLIER = 0.55;
-// 脱水気味とみなす喉の渇き
-const DEHYDRATED_THIRST = 80;
 // 脱水気味の速度倍率
 const DEHYDRATED_SPEED_MULTIPLIER = 0.5;
 // 最小歩行時間

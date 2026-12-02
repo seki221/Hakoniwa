@@ -37,7 +37,9 @@ export type CreatureState = {
   wanderTimer: number;
   targetWaterSourceId: string | null;
   knownWaterSources?: KnownWaterSource[];
+  familiarWaterSourceId?: string | null;
   targetFoodId: string | null;
+  mealTimeRemaining?: number;
   type: 'CREATURE';
   hp: number;
   stamina: number;

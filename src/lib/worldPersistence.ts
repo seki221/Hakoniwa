@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type { User } from '@supabase/supabase-js';
 import type { WorldState } from '../types/world';
 import { TERRAIN_SIZE } from '../simulation/systems/environment';
+import { MEAL_DURATION_SECONDS } from '../simulation/systems/foodSeeking';
 import { supabase } from './supabase';
 import { WorldSaveConflict } from './errors';
 
@@ -107,6 +108,11 @@ const isStoredWorld = (value: unknown): value is StoredWorldState => {
     && [candidate.time.day, candidate.time.hour, candidate.time.minute].every(Number.isFinite)
     && candidate.creatures.every((creature) => creature &&
       [creature.age, creature.lifeExpectancy, creature.hunger, creature.thirst, creature.stamina].every(Number.isFinite)
+      && (creature.familiarWaterSourceId == null || typeof creature.familiarWaterSourceId === 'string')
+      && (creature.mealTimeRemaining === undefined || (
+        Number.isFinite(creature.mealTimeRemaining)
+        && creature.mealTimeRemaining >= 0 && creature.mealTimeRemaining <= MEAL_DURATION_SECONDS
+      ))
       && (creature.knownWaterSources === undefined || (
         Array.isArray(creature.knownWaterSources)
         && creature.knownWaterSources.every((entry) => entry && typeof entry.sourceId === 'string'

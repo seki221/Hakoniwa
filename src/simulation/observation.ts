@@ -124,15 +124,13 @@ export function describeCreatureBehavior(creature: CreatureState): string {
       : '休息状態の終了待ち。次の更新で行動を再判定します。';
   }
   if (creature.state === 'HEADING_TO_WATER' || creature.state === 'DRINKING') {
-    return creature.state === 'DRINKING'
-      ? '水場に到着し、渇きが0になるまで飲水しています。'
+    if (creature.state === 'DRINKING') return '水場に到着し、渇きが0になるまで飲水しています。';
+    return creature.familiarWaterSourceId && creature.targetWaterSourceId === creature.familiarWaterSourceId
+      ? '前に飲み終えた水場へ向かっています。'
       : '覚えている水場へ向かっています。';
   }
-  if (creature.state === 'EATING' || creature.state === 'HEADING_TO_FOOD') {
-    return creature.hunger > SEEK_FOOD_SATIETY
-      ? '満腹度は探索基準を上回っていますが、食事状態の継続条件により食料を探し続ける現行挙動です。'
-      : '満腹度の低下、または継続中の食事目標により食料を求めています。';
-  }
+  if (creature.state === 'EATING') return '食事のためにその場に留まっています。';
+  if (creature.state === 'HEADING_TO_FOOD') return '空腹のため、食べられる場所に向かっています。';
   if (creature.thirst >= SEEK_WATER_THIRST) {
     return '向かえる水場が見つからないため、周囲を探索しています。';
   }
