@@ -12,6 +12,7 @@ export const BEHAVIOR_LABELS: Record<CreatureBehaviorState, string> = {
   DRINKING: '飲水',
   HEADING_TO_FOOD: '食料へ移動',
   EATING: '食事',
+  RETURNING_TO_REST_AREA: '巣に戻る',
   RESTING: '休息',
 };
 
@@ -115,6 +116,7 @@ export type WorldObserver = ReturnType<typeof createWorldObserver>;
 export type InspectionSelection = { key: string; pinned: boolean };
 
 export function describeCreatureBehavior(creature: CreatureState): string {
+  if (creature.state === 'RETURNING_TO_REST_AREA') return '疲れてきたため、近くの巣へ戻っています。';
   if (creature.state === 'RESTING') {
     if (creature.thirst >= SEEK_WATER_THIRST) {
       return '水を必要としていますが、疲労処理で休息に切り替わっています。目標が解除される現行挙動です。';

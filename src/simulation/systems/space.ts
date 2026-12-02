@@ -16,8 +16,8 @@ export const WATER_SOURCE_CLEARANCE = 0.25;
 export const CREATURE_GROUND_Y = CREATURE_RADIUS;
 
 export const getXZDistance = (
-  position: THREE.Vector3,
-  target: THREE.Vector3,
+  position: { x: number; z: number },
+  target: { x: number; z: number },
 ): number => {
   const dx = position.x - target.x;
   const dz = position.z - target.z;

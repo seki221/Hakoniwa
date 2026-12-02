@@ -14,6 +14,10 @@ import { updateWaterSources } from './systems/waterSourceLifecycle';
 import { getDrinkableWaterTargets, updateWaterKnowledge } from './systems/waterKnowledge';
 import { updateCreatureLifeCycles, type CreatureDeath } from './systems/lifeCycle';
 import { updateHunger } from './systems/hunger';
+import { updateCreatureMovingTowardPosition } from './systems/movement';
+import {
+  assignRestAreas, createRestAreas, getRestAreaForReturn, getRestAreaTarget, isInRestArea,
+} from './systems/restAreas';
 import {
   shouldCreatureSeekFood,
   updateCreatureFoodBehavior,
@@ -30,16 +34,18 @@ export const stepWorld = (
   delta: number,
 ): { world: WorldState; deaths: CreatureDeath[] } => {
   const fieldLimit = world.fieldLimit ?? LEGACY_FIELD_LIMIT;
+  const restAreas = world.restAreas ?? createRestAreas(fieldLimit, world.waterBasins);
+  const housedCreatures = world.restAreas ? world.creatures : assignRestAreas(world.creatures, restAreas);
   const time = updateWorldTime(world.time, delta);
   const weather = updateWeather(world.weather, delta * time.speed);
   const elapsedGameMinutes = delta * time.speed;
   const drinkableWaterTargets = getDrinkableWaterTargets(world.waterBasins, world.waterSources);
   const shouldUpdateWaterKnowledge = world.time.tick === 0
     || Math.floor(time.elapsedSeconds) > Math.floor(world.time.elapsedSeconds)
-    || world.creatures.some((creature) => creature.knownWaterSources === undefined);
+    || housedCreatures.some((creature) => creature.knownWaterSources === undefined);
   const informedCreatures = shouldUpdateWaterKnowledge
-    ? updateWaterKnowledge(world.creatures, drinkableWaterTargets)
-    : world.creatures;
+    ? updateWaterKnowledge(housedCreatures, drinkableWaterTargets)
+    : housedCreatures;
   const needyCreatures = informedCreatures.map((creature) =>
     updateHunger(
       updateThirst(creature, elapsedGameMinutes),
@@ -55,15 +61,18 @@ export const stepWorld = (
         ...needyCreatures.slice(index + 1),
       ];
 
+      const needsWater = shouldCreatureSeekWater(creature);
+      const needsFood = shouldCreatureSeekFood(creature);
+      const restArea = needsWater || needsFood ? undefined : getRestAreaForReturn(creature, restAreas);
       const shouldRest =
         creature.thirst < SEEK_WATER_THIRST
-        && (shouldForceRest(creature) || shouldKeepResting(creature));
+        && (shouldForceRest(creature) || shouldKeepResting(creature) || (restArea && isInRestArea(creature, restArea)));
       let updatedCreature = shouldRest
         ? recoverRestingCreature(creature, time, delta)
         : creature;
 
       if (!shouldRest) {
-        if (shouldCreatureSeekWater(creature)) {
+        if (needsWater) {
           updatedCreature = updateCreatureWaterBehavior(
             creature,
             movementContext,
@@ -73,7 +82,7 @@ export const stepWorld = (
             fieldLimit,
             delta,
           );
-        } else if (shouldCreatureSeekFood(creature)) {
+        } else if (needsFood) {
           const foodResult = updateCreatureFoodBehavior(
             creature,
             movementContext,
@@ -99,9 +108,19 @@ export const stepWorld = (
                 ? consumePlantFood(plantFood, time.elapsedSeconds)
                 : plantFood);
           }
+        } else if (restArea) {
+          updatedCreature = updateCreatureMovingTowardPosition(
+            { ...creature, state: 'RETURNING_TO_REST_AREA' },
+            getRestAreaTarget(restArea),
+            movementContext,
+            world.waterBasins,
+            world.waterSources,
+            fieldLimit,
+            delta,
+          );
         } else {
           updatedCreature = updateCreatureWaterBehavior(
-            creature,
+            creature.state === 'RETURNING_TO_REST_AREA' ? { ...creature, state: 'WANDERING' } : creature,
             movementContext,
             world.waterBasins,
             world.waterSources,
@@ -145,6 +164,7 @@ export const stepWorld = (
       ...world,
       time,
       weather,
+      restAreas,
       creatures: livingCreatures,
       grassBlades,
       plantFoods,

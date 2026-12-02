@@ -19,6 +19,7 @@ import { createInitialGrassBlades } from './systems/grassSpawning';
 import { createInitialWaterBodies } from './systems/waterSourceSpawning';
 import { createInitialWeather } from './systems/Weather';
 import { createInitialPlantFoods } from './systems/plantFoodSpawning';
+import { assignRestAreas, createRestAreas } from './systems/restAreas';
 
 const MIN_SPACING = 2.5;
 const MAX_ATTEMPTS = 100;
@@ -67,7 +68,7 @@ const createCreatures = (
       id: `creature_${i}`,
       name: `creature_${i}`,
       settlementid: 'settlement_0',
-      homeid: `home_${i}`,
+      homeid: '',
       position: spawnPosition,
       velocity: new THREE.Vector3(0, 0, 0),
       wanderDirection: createInitialWanderDirection(),
@@ -103,12 +104,14 @@ const createCreatures = (
 export const createInitialWorld = (): WorldState => {
   const fieldLimit = INITIAL_FIELD_LIMIT;
   const { waterBasins, waterSources } = createInitialWaterBodies(fieldLimit);
-  const creatures = createCreatures(waterBasins, waterSources, fieldLimit);
+  const restAreas = createRestAreas(fieldLimit, waterBasins);
+  const creatures = assignRestAreas(createCreatures(waterBasins, waterSources, fieldLimit), restAreas);
   const grassBlades = createInitialGrassBlades(waterBasins, fieldLimit);
   const plantFoods = createInitialPlantFoods(grassBlades);
 
   return {
     fieldLimit,
+    restAreas,
     creatures,
     grassBlades,
     plantFoods,

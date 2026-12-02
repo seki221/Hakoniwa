@@ -3,6 +3,8 @@ import type { User } from '@supabase/supabase-js';
 import type { WorldState } from '../types/world';
 import { TERRAIN_SIZE } from '../simulation/systems/environment';
 import { MEAL_DURATION_SECONDS } from '../simulation/systems/foodSeeking';
+import { MAX_REST_AREAS, REST_AREA_RADIUS } from '../simulation/systems/restAreas';
+import { LEGACY_FIELD_LIMIT } from '../simulation/systems/space';
 import { supabase } from './supabase';
 import { WorldSaveConflict } from './errors';
 
@@ -95,6 +97,7 @@ const isStoredWorld = (value: unknown): value is StoredWorldState => {
     && (candidate.fieldLimit === undefined || (
       Number.isFinite(candidate.fieldLimit) && candidate.fieldLimit > 0 && candidate.fieldLimit <= TERRAIN_SIZE / 2
     ))
+    && (candidate.restAreas === undefined || areStoredRestAreas(candidate.restAreas, candidate.fieldLimit ?? LEGACY_FIELD_LIMIT))
     && Array.isArray(candidate.grassBlades)
     && Array.isArray(candidate.plantFoods)
     && Array.isArray(candidate.waterBasins)
@@ -132,6 +135,19 @@ const isStoredWorld = (value: unknown): value is StoredWorldState => {
     && ['SUNNY', 'CLOUDY', 'RAIN', 'FOG'].includes(candidate.weather.condition)
     && [candidate.weather.remainingMinutes, candidate.weather.precipitation, candidate.weather.temperature, candidate.weather.humidity].every(Number.isFinite);
 };
+
+function areStoredRestAreas(value: unknown, fieldLimit: number): boolean {
+  if (!Array.isArray(value) || value.length > MAX_REST_AREAS) return false;
+  const ids = new Set<string>();
+  return value.every((area) => {
+    if (!area || typeof area.id !== 'string' || !/^rest_area_[0-3]$/.test(area.id) || ids.has(area.id)
+      || !Number.isFinite(area.x) || !Number.isFinite(area.z)
+      || Math.max(Math.abs(area.x), Math.abs(area.z)) + REST_AREA_RADIUS > fieldLimit) return false;
+
+    ids.add(area.id);
+    return true;
+  });
+}
 
 function isStoredVector(value: unknown): value is StoredVector3 {
   if (!value || typeof value !== 'object') return false;

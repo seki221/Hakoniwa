@@ -102,12 +102,14 @@ assert.deepEqual(snapshots.map((row) => row.tick), [13, 14, 15, 16, 17]);
 const loaded = await loadOrCreateWorld({ id: 'test-user' }, () => { throw Error('must not reinitialize'); });
 assert.equal(loaded.world.time.tick, 17);
 assert.equal(loaded.world.fieldLimit, world.fieldLimit, 'new worlds retain their field bounds');
+assert.deepEqual(loaded.world.restAreas, world.restAreas, 'rest areas survive save and reload');
 assert.deepEqual(loaded.world.creatures[0].knownWaterSources, world.creatures[0].knownWaterSources);
 assert.equal(loaded.world.creatures[0].familiarWaterSourceId, world.creatures[0].familiarWaterSourceId);
 assert.equal(loaded.world.creatures[0].mealTimeRemaining, 0.5);
 assert.equal(typeof loaded.world.creatures[0].position.distanceTo, 'function', 'vectors survive round-trip');
 const legacySnapshot = snapshots.find((snapshot) => snapshot.tick === 17).state;
 delete legacySnapshot.fieldLimit;
+delete legacySnapshot.restAreas;
 for (const creature of legacySnapshot.creatures) {
   delete creature.knownWaterSources;
   delete creature.familiarWaterSourceId;
@@ -115,6 +117,7 @@ for (const creature of legacySnapshot.creatures) {
 }
 const legacy = await loadOrCreateWorld({ id: 'test-user' }, () => { throw Error('must not reinitialize'); });
 assert.equal(legacy.world.fieldLimit, undefined, 'old snapshots load without field bounds');
+assert.equal(legacy.world.restAreas, undefined, 'old snapshots load without rest areas');
 assert.equal(legacy.world.creatures[0].knownWaterSources, undefined, 'old snapshots load without water knowledge');
 assert.equal(legacy.world.time.tick, 17);
 for (const tampering of [{ mealTimeRemaining: 3600 }, { mealTimeRemaining: -1 }, { familiarWaterSourceId: {} }]) {
@@ -125,6 +128,17 @@ for (const tampering of [{ mealTimeRemaining: 3600 }, { mealTimeRemaining: -1 },
   await assert.rejects(loadOrCreateWorld({ id: 'test-user' }, () => { throw Error('must not reinitialize'); }), /形式が不正/);
   assert.ok(calls.slice(beforeLoad).every(({ method }) => method === 'GET'), 'invalid fields do not trigger writes');
 }
+const invalidRestAreas = [
+  [{ id: 'rest_area_0', x: 100, z: 0 }],
+  [{ id: 'rest_area_0', x: 0, z: 0 }, { id: 'rest_area_0', x: 9, z: 0 }],
+  Array.from({ length: 5 }, (_, index) => ({ id: `rest_area_${index}`, x: 0, z: 0 })),
+];
+for (const restAreas of invalidRestAreas) {
+  snapshots = [{ id: 90, tick: 18, state: { ...legacySnapshot, restAreas } }];
+  const beforeLoad = calls.length;
+  await assert.rejects(loadOrCreateWorld({ id: 'test-user' }, () => { throw Error('must not reinitialize'); }), /形式が不正/);
+  assert.ok(calls.slice(beforeLoad).every(({ method }) => method === 'GET'), 'invalid rest areas do not trigger writes');
+}
 snapshots = [{ id: 90, tick: 18, state: { creatures: [] } }];
 await assert.rejects(loadOrCreateWorld({ id: 'test-user' }, createInitialWorld), /形式が不正/);
 assert.equal(snapshots.length, 1, 'invalid save is preserved');
@@ -134,4 +148,4 @@ const before = calls.length;
 await assert.rejects(saveWorld(7, world), (error) => error.code === '42501');
 assert.equal(calls.slice(before).some((call) => call.method === 'PATCH'), false, 'summary is not updated when snapshot fails');
 assert.match(formatError({ code: '23505', message: 'duplicate key' }), /duplicate key.*23505/);
-console.log(JSON.stringify({ result: 'PASS', checks: ['parallel auth', 'existing session reuse', 'logout clears cached user', 'exact retry', 'different-state conflict', 'stale writer', 'five-snapshot retention', 'read round-trip', 'new and legacy field bounds', 'invalid-save protection', 'failure ordering', 'structured errors'] }));
+console.log(JSON.stringify({ result: 'PASS', checks: ['parallel auth', 'existing session reuse', 'logout clears cached user', 'exact retry', 'different-state conflict', 'stale writer', 'five-snapshot retention', 'read round-trip', 'new and legacy field bounds and rest areas', 'invalid-save protection', 'failure ordering', 'structured errors'] }));

@@ -8,6 +8,7 @@ export type CreatureBehaviorState =
   | 'DRINKING'
   | 'HEADING_TO_FOOD'
   | 'EATING'
+  | 'RETURNING_TO_REST_AREA'
   | 'RESTING';
 
 export type CreatureStaminaProfile = {

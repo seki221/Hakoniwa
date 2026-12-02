@@ -7,6 +7,7 @@ import {
   BEHAVIOR_LABELS, describeCreatureBehavior, type InspectionSelection, type WorldObserver,
 } from '../simulation/observation';
 import { getCreatureLifeStage, getCreatureScale } from '../simulation/systems/lifeCycle';
+import { isInRestArea } from '../simulation/systems/restAreas';
 import { EventList } from './ObservationHud';
 
 type InspectorProps = {
@@ -37,6 +38,7 @@ export const CreatureInspectorPanel = memo(function CreatureInspectorPanel({
   const record = active ?? snapshot.events.find((event) => event.subject.key === selection.key)?.subject;
   if (!record) return null;
   const c = record.creature;
+  const home = snapshot.world.restAreas?.find(({ id }) => id === c.homeid);
   const knownWaterSources = c.knownWaterSources ?? [];
   const relatedEvents = snapshot.events.filter((event) =>
     event.subject.key === selection.key || event.parentKeys.includes(selection.key));
@@ -73,9 +75,13 @@ export const CreatureInspectorPanel = memo(function CreatureInspectorPanel({
             <dt>性別</dt><dd>{c.sex === 'FEMALE' ? '雌' : '雄'}</dd>
             <dt>親ID</dt><dd>{c.parentIds.join(' / ') || 'なし（初期個体）'}</dd>
             <dt>パートナー</dt><dd>{c.partnerId ?? 'なし'}</dd>
-            <dt>集落 / 住居ID</dt><dd>{c.settlementid} / {c.homeid}</dd>
+            <dt>集落</dt><dd>{c.settlementid}</dd>
+            <dt>巣</dt><dd>{home ? `${home.id} (${home.x}, ${home.z})` : '未割り当て'}</dd>
+            {home && c.state === 'RESTING' && isInRestArea(c, home) && (
+              <div className="creature-properties__pair"><dt>現在地</dt><dd>巣で休息中</dd></div>
+            )}
             <dt>出産判定タイマー</dt><dd>{c.reproductionTimer.toFixed(1)} 実秒</dd>
-          </dl><p className="observation-note">住居への入退室は未実装です。</p>
+          </dl>
         </details>
         <details className="observation-disclosure">
           <summary>記憶している水場 <span>{knownWaterSources.length}</span></summary>

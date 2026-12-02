@@ -69,7 +69,6 @@ const createOffspring = (
     ...parent,
     id,
     name: id,
-    homeid: `home_${id}`,
     position,
     velocity: new THREE.Vector3(),
     wanderDirection: createInitialWanderDirection(),

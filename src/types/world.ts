@@ -3,9 +3,11 @@ import type { WaterBasin, WaterSource } from './waterSource';
 import type { GrassBlade, PlantFood } from './vegetation';
 import type { WorldTime } from './WorldTime';
 import type { WeatherState } from './Weather';
+import type { RestArea } from './restArea';
 
 export type WorldState = {
   fieldLimit?: number;
+  restAreas?: RestArea[];
   creatures: CreatureState[];
   grassBlades: GrassBlade[];
   plantFoods: PlantFood[];
