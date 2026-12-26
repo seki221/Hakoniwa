@@ -4,7 +4,7 @@ import { Vector3 } from 'three';
 import type { CalculatePosition } from '@react-three/drei/web/Html';
 import type { CreatureState } from '../types/creature';
 import {
-  BEHAVIOR_LABELS, describeCreatureBehavior, type InspectionSelection, type WorldObserver,
+  BEHAVIOR_LABELS, countKnownDrinkableWaterSources, describeCreatureBehavior, type InspectionSelection, type WorldObserver,
 } from '../simulation/observation';
 import { getCreatureLifeStage, getCreatureScale } from '../simulation/systems/lifeCycle';
 import { isInRestArea } from '../simulation/systems/restAreas';
@@ -85,6 +85,7 @@ export const CreatureInspectorPanel = memo(function CreatureInspectorPanel({
         </details>
         <details className="observation-disclosure">
           <summary>記憶している水場 <span>{knownWaterSources.length}</span></summary>
+          {active && <p className="observation-note">現在飲める水場 {countKnownDrinkableWaterSources(c, snapshot.world)}か所</p>}
           {c.familiarWaterSourceId && <p className="observation-note">前回飲み終えた水場: {c.familiarWaterSourceId}</p>}
           {knownWaterSources.length > 0 ? (
             <dl className="creature-properties">

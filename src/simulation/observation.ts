@@ -4,6 +4,7 @@ import type { WorldTime } from '../types/WorldTime';
 import { shouldForceRest, shouldKeepResting } from './systems/fatigue';
 import { SEEK_FOOD_SATIETY } from './systems/foodSeeking';
 import type { CreatureDeath, CreatureDeathCause } from './systems/lifeCycle';
+import { getDrinkableWaterTargets } from './systems/waterKnowledge';
 import { SEEK_WATER_THIRST } from './systems/waterSeeking';
 
 export const BEHAVIOR_LABELS: Record<CreatureBehaviorState, string> = {
@@ -114,6 +115,18 @@ export function createWorldObserver(initialWorld: WorldState) {
 
 export type WorldObserver = ReturnType<typeof createWorldObserver>;
 export type InspectionSelection = { key: string; pinned: boolean };
+
+export function countKnownDrinkableWaterSources(creature: CreatureState, world: WorldState): number {
+  const knownIds = new Set(creature.knownWaterSources?.map(({ sourceId }) => sourceId));
+  if (knownIds.size === 0) return 0;
+
+  const drinkableKnownIds = new Set(
+    getDrinkableWaterTargets(world.waterBasins, world.waterSources)
+      .map(({ source }) => source.id)
+      .filter((id) => knownIds.has(id)),
+  );
+  return drinkableKnownIds.size;
+}
 
 export function describeCreatureBehavior(creature: CreatureState): string {
   if (creature.state === 'RETURNING_TO_REST_AREA') return '疲れてきたため、近くの巣へ戻っています。';
