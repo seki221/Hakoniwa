@@ -3,6 +3,7 @@ import { useFrame } from '@react-three/fiber';
 import { useTexture } from '@react-three/drei';
 import * as THREE from 'three';
 import { Water as ThreeWater } from 'three/addons/objects/Water.js';
+import PondRainRipples from './PondRainRipples';
 import waterTextureSrc from '../assets/water.png';
 import { getDaylightAmount, getSunPosition } from '../simulation/systems/sky';
 import type { WeatherState } from '../types/Weather';
@@ -32,6 +33,7 @@ type WaterSurfaceProps = {
   waterSource: WaterSource;
   waterNormals: THREE.Texture;
   lighting: WaterLighting;
+  rainStrength: number;
 };
 
 type WaterLighting = {
@@ -40,6 +42,7 @@ type WaterLighting = {
   sunDirection: THREE.Vector3;
   reflectionStrength: number;
   distortion: number;
+  daylight: number;
 };
 
 function getWaterLighting(time: WorldTime, weather: WeatherState): WaterLighting {
@@ -55,6 +58,7 @@ function getWaterLighting(time: WorldTime, weather: WeatherState): WaterLighting
     sunDirection,
     reflectionStrength: THREE.MathUtils.lerp(0.23, 0.74 - cover * 0.13, daylight),
     distortion: weather.condition === 'RAIN' ? 0.78 : weather.condition === 'SNOW' ? 0.28 : 0.44,
+    daylight,
   };
 }
 
@@ -194,7 +198,7 @@ const createWaterVolumeGeometry = (
   return geometry;
 };
 
-function WaterSurface({ waterBasin, waterSource, waterNormals, lighting }: WaterSurfaceProps) {
+function WaterSurface({ waterBasin, waterSource, waterNormals, lighting, rainStrength }: WaterSurfaceProps) {
   const waterRef = useRef<ThreeWater | null>(null);
   const xRadius = waterBasin.size[0] / 2;
   const zRadius = waterBasin.size[1] / 2;
@@ -290,12 +294,22 @@ function WaterSurface({ waterBasin, waterSource, waterNormals, lighting }: Water
         scale={[xRadius * waterRadiusRatio, zRadius * waterRadiusRatio, 1]}
         renderOrder={2}
       />
+      {waterBasin.terrainKind === 'POND' && (
+        <PondRainRipples
+          position={position}
+          xRadius={xRadius * waterRadiusRatio}
+          zRadius={zRadius * waterRadiusRatio}
+          rainStrength={rainStrength}
+          daylight={lighting.daylight}
+        />
+      )}
     </group>
   );
 }
 
 export default function WaterSourceLayer({ waterBasins, waterSources, time, weather }: WaterSourceLayerProps) {
   const lighting = getWaterLighting(time, weather);
+  const rainStrength = weather.condition === 'RAIN' ? clamp(weather.precipitation, 0, 1) : 0;
   const waterTexture = useTexture(waterTextureSrc);
   const waterNormals = useMemo(() => {
     const texture = waterTexture.clone();
@@ -327,6 +341,7 @@ export default function WaterSourceLayer({ waterBasins, waterSources, time, weat
               waterSource={waterSource}
               waterNormals={waterNormals}
               lighting={lighting}
+              rainStrength={rainStrength}
             />
           );
         })}
