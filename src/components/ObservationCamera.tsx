@@ -1,11 +1,14 @@
 import { OrbitControls } from '@react-three/drei';
 import { useFrame, useThree } from '@react-three/fiber';
-import { useMemo, useRef, type ComponentRef, type RefObject } from 'react';
+import { useEffect, useMemo, useRef, type ComponentRef, type RefObject } from 'react';
 import { MathUtils, Mesh, Raycaster, Vector3, type Intersection } from 'three';
 import { getTerrainHeightAtPosition, TERRAIN_SIZE } from '../simulation/systems/environment';
 import type { WaterBasin } from '../types/waterSource';
 
 const FIELD_EDGE = TERRAIN_SIZE / 2;
+// Together these keep the camera inside the outer terrain in every direction.
+const MAX_ZOOM_DISTANCE = 560;
+const MAX_TARGET_RADIUS = 460;
 const GROUND_CLEARANCE = 0.85;
 const HILLSIDE_CLEARANCE = 9;
 const HILLSIDE_LOOK_AHEAD = [8, 22];
@@ -20,6 +23,8 @@ type GroundProbe = {
   lastRequest: Vector3;
   lastTarget: Vector3;
   minimumHeight: number;
+  targetHeight: number;
+  renderTarget: Vector3;
   raycaster: Raycaster;
   hits: Intersection[];
 };
@@ -27,9 +32,24 @@ type GroundProbe = {
 export default function ObservationCamera({ waterBasins, distantTerrain }: ObservationCameraProps) {
   const controls = useRef<ComponentRef<typeof OrbitControls>>(null);
   const camera = useThree((state) => state.camera);
+  const canvas = useThree((state) => state.gl.domElement);
   // OrbitControls keeps the requested angle and zoom even when a hill raises the view.
   const orbitCamera = useMemo(() => camera.clone(), [camera]);
   const groundProbe = useRef<GroundProbe>(null);
+
+  useEffect(() => {
+    const orbit = controls.current;
+    if (!orbit) return;
+
+    const previousTabIndex = canvas.getAttribute('tabindex');
+    canvas.setAttribute('tabindex', '0');
+    orbit.listenToKeyEvents(canvas);
+    return () => {
+      orbit.stopListenToKeyEvents();
+      if (previousTabIndex === null) canvas.removeAttribute('tabindex');
+      else canvas.setAttribute('tabindex', previousTabIndex);
+    };
+  }, [canvas, orbitCamera]);
 
   // Run after OrbitControls (-1) and before the layers read the camera.
   useFrame(({ camera: renderCamera }) => {
@@ -39,12 +59,27 @@ export default function ObservationCamera({ waterBasins, distantTerrain }: Obser
       lastRequest: new Vector3(Infinity, Infinity, Infinity),
       lastTarget: new Vector3(Infinity, Infinity, Infinity),
       minimumHeight: GROUND_CLEARANCE,
+      targetHeight: 0,
+      renderTarget: new Vector3(),
       raycaster: new Raycaster(new Vector3(), new Vector3(0, -1, 0)),
       hits: [],
     };
     const { lastRequest, lastTarget, raycaster, hits } = probe;
-    const { x, y, z } = orbitCamera.position;
     const { target } = controls.current;
+    const targetRadius = Math.hypot(target.x, target.z);
+    if (targetRadius > MAX_TARGET_RADIUS) {
+      const scale = MAX_TARGET_RADIUS / targetRadius;
+      const boundedX = target.x * scale;
+      const boundedZ = target.z * scale;
+      // Move the orbit with its target so panning at the edge does not change zoom.
+      orbitCamera.position.set(
+        orbitCamera.position.x + boundedX - target.x,
+        orbitCamera.position.y,
+        orbitCamera.position.z + boundedZ - target.z,
+      );
+      target.set(boundedX, target.y, boundedZ);
+    }
+    const { x, y, z } = orbitCamera.position;
     if (!lastRequest.equals(orbitCamera.position) || !lastTarget.equals(target)) {
       const getGroundHeight = (sampleX: number, sampleZ: number) => {
         if (Math.max(Math.abs(sampleX), Math.abs(sampleZ)) <= FIELD_EDGE) {
@@ -61,9 +96,15 @@ export default function ObservationCamera({ waterBasins, distantTerrain }: Obser
       };
       const outside = Math.max(Math.abs(x), Math.abs(z)) - FIELD_EDGE;
       const hillside = MathUtils.smoothstep(outside, 0, 50);
-      const clearance = MathUtils.lerp(GROUND_CLEARANCE, HILLSIDE_CLEARANCE, hillside);
-      let minimumHeight = getGroundHeight(x, z) + clearance;
       const distanceToTarget = Math.hypot(target.x - x, target.z - z);
+      const clearance = MathUtils.lerp(GROUND_CLEARANCE, HILLSIDE_CLEARANCE,
+        hillside * MathUtils.smoothstep(distanceToTarget, 8, 90));
+      const targetOutside = Math.max(Math.abs(target.x), Math.abs(target.z)) - FIELD_EDGE;
+      // Keep looking at the hillside when the player pans off the original field.
+      const targetHeight = targetOutside > 0
+        ? getGroundHeight(target.x, target.z) * MathUtils.smoothstep(targetOutside, 0, 20)
+        : target.y;
+      let minimumHeight = getGroundHeight(x, z) + clearance;
       if (hillside > 0 && distanceToTarget > 50) {
         for (const distance of HILLSIDE_LOOK_AHEAD) {
           const fraction = distance / distanceToTarget;
@@ -72,20 +113,22 @@ export default function ObservationCamera({ waterBasins, distantTerrain }: Obser
             MathUtils.lerp(z, target.z, fraction),
           );
           // Find the camera height that keeps the line toward the target above this slope.
-          const heightForView = (heightAhead + clearance * 0.5 - target.y * fraction) / (1 - fraction);
+          const heightForView = (heightAhead + clearance * 0.5 - targetHeight * fraction) / (1 - fraction);
           minimumHeight = Math.max(minimumHeight, MathUtils.lerp(minimumHeight, heightForView, hillside));
         }
       }
       probe.minimumHeight = minimumHeight;
+      probe.targetHeight = targetHeight;
       lastRequest.copy(orbitCamera.position);
       lastTarget.copy(target);
     }
 
-    const { minimumHeight } = probe;
-    renderCamera.position.set(x, Math.max(y, minimumHeight), z);
+    const { minimumHeight, targetHeight, renderTarget } = probe;
+    const requestedHeight = y + targetHeight - target.y;
+    renderCamera.position.set(x, Math.max(requestedHeight, minimumHeight), z);
     renderCamera.quaternion.copy(orbitCamera.quaternion);
-    if (y < minimumHeight) {
-      renderCamera.lookAt(target);
+    if (requestedHeight < minimumHeight) {
+      renderCamera.lookAt(renderTarget.set(target.x, targetHeight, target.z));
     }
   }, -0.5);
 
@@ -94,9 +137,10 @@ export default function ObservationCamera({ waterBasins, distantTerrain }: Obser
       ref={controls}
       camera={orbitCamera}
       minDistance={4}
-      maxDistance={TERRAIN_SIZE + 5}
+      maxDistance={MAX_ZOOM_DISTANCE}
       maxPolarAngle={MAX_POLAR_ANGLE}
       screenSpacePanning={false}
+      keyPanSpeed={28}
     />
   );
 }
