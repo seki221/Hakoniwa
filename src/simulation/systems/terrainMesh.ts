@@ -23,6 +23,7 @@ export type TerrainMeshOptions = {
   waterBasins: WaterBasin[];
 };
 
+export const TERRAIN_DRY_ROUGHNESS = 0.85;
 const TERRAIN_BEDROCK_CLEARANCE = 12;
 const WATER_BASIN_BEDROCK_CLEARANCE = 0.8;
 const SOIL_SIDE_COLOR = new THREE.Color('#5d633f');
@@ -57,7 +58,7 @@ const getSoilColor = (
   return color;
 };
 
-export function createTerrainMesh(options: TerrainMeshOptions): THREE.Mesh {
+export function createTerrainMesh(options: TerrainMeshOptions): THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial> {
   const { size, cellSize, minHeight, maxHeight, waterBasins } = options;
 
   // 50m / 0.5m の場合、100セルになる
@@ -285,7 +286,7 @@ export function createTerrainMesh(options: TerrainMeshOptions): THREE.Mesh {
 
   const material = new THREE.MeshStandardMaterial({
     color: 0xffffff,
-    roughness: 0.85,
+    roughness: TERRAIN_DRY_ROUGHNESS,
     metalness: 0.0,
     vertexColors: true,
     side: THREE.FrontSide,

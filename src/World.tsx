@@ -8,6 +8,7 @@ import {
   type ConnectionStatus,
 } from './components/ConnectionOverlay';
 import SimulationScene from './scene/SimulationScene';
+import { updateGroundWetness } from './scene/groundWetness';
 import DistantTerrain from './components/DistantTerrain';
 import ObservationCamera from './components/ObservationCamera';
 import { ensureAnonymousSession } from './lib/auth';
@@ -49,10 +50,16 @@ function WorldScene({
   const lastSavedTick = useRef(initialWorld.time.tick);
   const saveConflict = useRef(false);
   const distantTerrain = useRef<Mesh>(null);
+  const groundWetness = useRef(0);
 
   useFrame((_, delta) => {
     if (document.hidden || saveConflict.current) return;
-    const { world: nextWorld, deaths } = stepWorld(currentWorld.current, Math.min(delta, 0.1));
+    const dt = Math.min(delta, 0.1);
+    const previousWorld = currentWorld.current;
+    const { world: nextWorld, deaths } = stepWorld(previousWorld, dt);
+    groundWetness.current = updateGroundWetness(
+      groundWetness.current, previousWorld.weather, dt * previousWorld.time.speed,
+    );
     currentWorld.current = nextWorld;
     observer.record(nextWorld, deaths);
     setWorld(nextWorld);
@@ -89,9 +96,9 @@ function WorldScene({
     <>
       <ObservationCamera waterBasins={world.waterBasins} distantTerrain={distantTerrain} />
       <Physics gravity={[0, -9.81, 0]}>
-        <Field waterBasins={world.waterBasins} />
+        <Field waterBasins={world.waterBasins} wetness={groundWetness} />
       </Physics>
-      <DistantTerrain ref={distantTerrain} waterBasins={world.waterBasins} />
+      <DistantTerrain ref={distantTerrain} waterBasins={world.waterBasins} wetness={groundWetness} />
       <SimulationScene world={world} onCreatureHover={onHover} onCreatureSelect={onSelect} />
       {selection && <CreatureInspector creatures={world.creatures} observer={observer} selection={selection}
         onPin={onPin} onClose={onClose} onEnter={onEnter} onLeave={onLeave} />}

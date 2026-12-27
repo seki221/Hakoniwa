@@ -1,4 +1,5 @@
-import { memo, useEffect, useMemo } from 'react';
+import { memo, useEffect, useMemo, type RefObject } from 'react';
+import { useFrame } from '@react-three/fiber';
 import { MeshCollider, RigidBody } from '@react-three/rapier';
 import {
   TERRAIN_CELL_SIZE,
@@ -8,13 +9,16 @@ import {
 } from './simulation/systems/environment';
 import {
   createTerrainMesh,
+  TERRAIN_DRY_ROUGHNESS,
 } from './simulation/systems/terrainMesh';
+import { applyGroundWetness } from './scene/groundWetness';
 import type { WaterBasin } from './types/waterSource';
 
 export const FIELD_SIZE = TERRAIN_SIZE;
 
 type FieldProps = {
   waterBasins: WaterBasin[];
+  wetness: RefObject<number>;
 };
 
 const getWaterTerrainShapeKey = (waterBasins: WaterBasin[]): string =>
@@ -32,7 +36,7 @@ const getWaterTerrainShapeKey = (waterBasins: WaterBasin[]): string =>
       ].join(':'))
     .join('|');
 
-function FieldComponent({ waterBasins }: FieldProps) {
+function FieldComponent({ waterBasins, wetness }: FieldProps) {
   const terrain = useMemo(() => createTerrainMesh({
     size: FIELD_SIZE,
     cellSize: TERRAIN_CELL_SIZE,
@@ -45,14 +49,11 @@ function FieldComponent({ waterBasins }: FieldProps) {
     () => () => {
       terrain.geometry.dispose();
 
-      if (Array.isArray(terrain.material)) {
-        terrain.material.forEach((material) => material.dispose());
-      } else {
-        terrain.material.dispose();
-      }
+      terrain.material.dispose();
     },
     [terrain],
   );
+  useFrame(() => applyGroundWetness(terrain.material, wetness.current, TERRAIN_DRY_ROUGHNESS));
 
   return (
     <RigidBody type="fixed" colliders={false}>
@@ -66,6 +67,7 @@ function FieldComponent({ waterBasins }: FieldProps) {
 export const Field = memo(
   FieldComponent,
   (previousProps, nextProps) =>
-    getWaterTerrainShapeKey(previousProps.waterBasins)
+    previousProps.wetness === nextProps.wetness
+    && getWaterTerrainShapeKey(previousProps.waterBasins)
     === getWaterTerrainShapeKey(nextProps.waterBasins),
 );

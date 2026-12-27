@@ -1,4 +1,5 @@
-import { memo, useEffect, useMemo, type Ref } from 'react';
+import { memo, useEffect, useMemo, useRef, type Ref, type RefObject } from 'react';
+import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import {
   getTerrainGroundColor,
@@ -8,6 +9,7 @@ import {
   TERRAIN_SIZE,
 } from '../simulation/systems/environment';
 import type { WaterBasin } from '../types/waterSource';
+import { applyGroundWetness } from '../scene/groundWetness';
 
 const FIELD_EDGE = TERRAIN_SIZE / 2;
 const EDGE_SEGMENTS = TERRAIN_SIZE / TERRAIN_CELL_SIZE;
@@ -96,15 +98,23 @@ function createDistantTerrain(waterBasins: WaterBasin[]) {
   return geometry;
 }
 
-type DistantTerrainProps = { waterBasins: WaterBasin[]; ref?: Ref<THREE.Mesh> };
+type DistantTerrainProps = {
+  waterBasins: WaterBasin[];
+  wetness: RefObject<number>;
+  ref?: Ref<THREE.Mesh>;
+};
 
-const DistantTerrain = memo(function DistantTerrain({ waterBasins, ref }: DistantTerrainProps) {
+const DistantTerrain = memo(function DistantTerrain({ waterBasins, wetness, ref }: DistantTerrainProps) {
   const geometry = useMemo(() => createDistantTerrain(waterBasins), [waterBasins]);
+  const material = useRef<THREE.MeshStandardMaterial>(null);
   useEffect(() => () => geometry.dispose(), [geometry]);
+  useFrame(() => {
+    if (material.current) applyGroundWetness(material.current, wetness.current, 1);
+  });
 
   return (
     <mesh ref={ref} geometry={geometry} receiveShadow raycast={() => null}>
-      <meshStandardMaterial vertexColors roughness={1} />
+      <meshStandardMaterial ref={material} vertexColors roughness={1} />
     </mesh>
   );
 });
