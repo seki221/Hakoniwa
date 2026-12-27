@@ -4,6 +4,9 @@ import { useTexture } from '@react-three/drei';
 import * as THREE from 'three';
 import { Water as ThreeWater } from 'three/addons/objects/Water.js';
 import waterTextureSrc from '../assets/water.png';
+import { getDaylightAmount, getSunPosition } from '../simulation/systems/sky';
+import type { WeatherState } from '../types/Weather';
+import type { WorldTime } from '../types/WorldTime';
 import {
   clamp,
   WATER_DEPRESSION_FLAT_RADIUS,
@@ -20,13 +23,61 @@ import {
 type WaterSourceLayerProps = {
   waterBasins: WaterBasin[];
   waterSources: WaterSource[];
+  time: WorldTime;
+  weather: WeatherState;
 };
 
 type WaterSurfaceProps = {
   waterBasin: WaterBasin;
   waterSource: WaterSource;
   waterNormals: THREE.Texture;
+  lighting: WaterLighting;
 };
+
+type WaterLighting = {
+  color: THREE.Color;
+  sunColor: THREE.Color;
+  sunDirection: THREE.Vector3;
+  reflectionStrength: number;
+  distortion: number;
+};
+
+function getWaterLighting(time: WorldTime, weather: WeatherState): WaterLighting {
+  const daylight = getDaylightAmount(time);
+  const sunDirection = new THREE.Vector3(...getSunPosition(time)).normalize();
+  const cover = { SUNNY: 0, CLOUDY: 0.48, RAIN: 0.9, SNOW: 0.92, FOG: 0.8 }[weather.condition];
+  const directLight = daylight * (1 - cover) * Math.max(0, sunDirection.y);
+  const tint = { SUNNY: '#4b91a5', CLOUDY: '#587988', RAIN: '#536e75', SNOW: '#637781', FOG: '#667b80' }[weather.condition];
+  const sunColor = new THREE.Color(daylight < 0.6 ? '#ffc696' : '#e8f3ff');
+  return {
+    color: new THREE.Color('#141e2a').lerp(new THREE.Color(tint), daylight * 0.86),
+    sunColor: sunColor.multiplyScalar(directLight * 0.72),
+    sunDirection,
+    reflectionStrength: THREE.MathUtils.lerp(0.23, 0.74 - cover * 0.13, daylight),
+    distortion: weather.condition === 'RAIN' ? 0.78 : weather.condition === 'SNOW' ? 0.28 : 0.44,
+  };
+}
+
+function createReflectiveWater(geometry: THREE.BufferGeometry, waterNormals: THREE.Texture) {
+  const water = new ThreeWater(geometry, {
+    textureWidth: 256,
+    textureHeight: 256,
+    waterNormals,
+    fog: true,
+    side: THREE.FrontSide,
+  });
+  const { material } = water;
+  // Keep the native angle-dependent mirror, with an atmosphere-controlled gain.
+  material.uniforms.reflectionStrength = { value: 0.6 };
+  material.fragmentShader = material.fragmentShader.replace(
+    'uniform vec3 waterColor;',
+    'uniform vec3 waterColor;\n uniform float reflectionStrength;',
+  ).replace(
+    'reflectionSample + specularLight',
+    'reflectionSample * reflectionStrength + specularLight',
+  );
+  return water;
+}
 
 const WATER_SURFACE_INSET = 0.985;
 const WATER_VOLUME_SEGMENTS = 96;
@@ -143,7 +194,7 @@ const createWaterVolumeGeometry = (
   return geometry;
 };
 
-function WaterSurface({ waterBasin, waterSource, waterNormals }: WaterSurfaceProps) {
+function WaterSurface({ waterBasin, waterSource, waterNormals, lighting }: WaterSurfaceProps) {
   const waterRef = useRef<ThreeWater | null>(null);
   const xRadius = waterBasin.size[0] / 2;
   const zRadius = waterBasin.size[1] / 2;
@@ -190,18 +241,7 @@ function WaterSurface({ waterBasin, waterSource, waterNormals }: WaterSurfacePro
     [],
   );
   const water = useMemo(
-    () =>
-      new ThreeWater(geometry, {
-        textureWidth: 256,
-        textureHeight: 256,
-        waterNormals,
-        sunDirection: new THREE.Vector3(0.25, 1, 0.35).normalize(),
-        sunColor: 0xffffff,
-        waterColor: 0x4aa3c7,
-        distortionScale: 1.8,
-        alpha: 0.82,
-        side: THREE.FrontSide,
-      }),
+    () => createReflectiveWater(geometry, waterNormals),
     [geometry, waterNormals],
   );
 
@@ -221,7 +261,13 @@ function WaterSurface({ waterBasin, waterSource, waterNormals }: WaterSurfacePro
       return;
     }
 
-    waterRef.current.material.uniforms.time.value += delta * 0.45;
+    const uniforms = waterRef.current.material.uniforms;
+    uniforms.time.value += delta * 0.45;
+    uniforms.sunDirection.value.copy(lighting.sunDirection);
+    uniforms.sunColor.value.copy(lighting.sunColor);
+    uniforms.waterColor.value.copy(lighting.color);
+    uniforms.reflectionStrength.value = lighting.reflectionStrength;
+    uniforms.distortionScale.value = lighting.distortion;
   });
 
   return (
@@ -248,7 +294,8 @@ function WaterSurface({ waterBasin, waterSource, waterNormals }: WaterSurfacePro
   );
 }
 
-export default function WaterSourceLayer({ waterBasins, waterSources }: WaterSourceLayerProps) {
+export default function WaterSourceLayer({ waterBasins, waterSources, time, weather }: WaterSourceLayerProps) {
+  const lighting = getWaterLighting(time, weather);
   const waterTexture = useTexture(waterTextureSrc);
   const waterNormals = useMemo(() => {
     const texture = waterTexture.clone();
@@ -279,6 +326,7 @@ export default function WaterSourceLayer({ waterBasins, waterSources }: WaterSou
               waterBasin={waterBasin}
               waterSource={waterSource}
               waterNormals={waterNormals}
+              lighting={lighting}
             />
           );
         })}
