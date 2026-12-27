@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Canvas, useFrame } from '@react-three/fiber';
-import { OrbitControls } from '@react-three/drei';
+import type { Mesh } from 'three';
 import { Field } from './Field';
 import { Physics } from '@react-three/rapier';
 import {
@@ -8,7 +8,8 @@ import {
   type ConnectionStatus,
 } from './components/ConnectionOverlay';
 import SimulationScene from './scene/SimulationScene';
-import { FIELD_SIZE } from './Field';
+import DistantTerrain from './components/DistantTerrain';
+import ObservationCamera from './components/ObservationCamera';
 import { ensureAnonymousSession } from './lib/auth';
 import { loadOrCreateWorld, saveWorld } from './lib/worldPersistence';
 import { createInitialWorld } from './simulation/createInitialWorld';
@@ -47,6 +48,7 @@ function WorldScene({
   const saveInProgress = useRef(false);
   const lastSavedTick = useRef(initialWorld.time.tick);
   const saveConflict = useRef(false);
+  const distantTerrain = useRef<Mesh>(null);
 
   useFrame((_, delta) => {
     if (document.hidden || saveConflict.current) return;
@@ -85,14 +87,11 @@ function WorldScene({
 
   return (
     <>
-      <OrbitControls
-        minDistance={4}
-        maxDistance={FIELD_SIZE + 5}
-        maxPolarAngle={Math.PI}
-      />
+      <ObservationCamera waterBasins={world.waterBasins} distantTerrain={distantTerrain} />
       <Physics gravity={[0, -9.81, 0]}>
         <Field waterBasins={world.waterBasins} />
       </Physics>
+      <DistantTerrain ref={distantTerrain} waterBasins={world.waterBasins} />
       <SimulationScene world={world} onCreatureHover={onHover} onCreatureSelect={onSelect} />
       {selection && <CreatureInspector creatures={world.creatures} observer={observer} selection={selection}
         onPin={onPin} onClose={onClose} onEnter={onEnter} onLeave={onLeave} />}

@@ -7,7 +7,6 @@ import type { WorldState } from '../types/world';
 import PlantFoodLayer from '../components/PlantFoodLayer';
 import RestAreaLayer from '../components/RestAreaLayer';
 import PrecipitationLayer from '../components/PrecipitationLayer';
-import DistantTerrain from '../components/DistantTerrain';
 
 type SimulationSceneProps = {
   world: WorldState;
@@ -20,7 +19,6 @@ export default function SimulationScene({ world, onCreatureHover, onCreatureSele
     <>
       <AnimatedSky time={world.time} />
       <WeatherCloudLayer weather={world.weather} />
-      <DistantTerrain waterBasins={world.waterBasins} />
       <PrecipitationLayer weather={world.weather} />
       <GrassLayer grassBlades={world.grassBlades} />
       <PlantFoodLayer plantFoods={world.plantFoods} />

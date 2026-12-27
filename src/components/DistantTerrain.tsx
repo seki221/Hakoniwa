@@ -1,4 +1,4 @@
-import { memo, useEffect, useMemo } from 'react';
+import { memo, useEffect, useMemo, type Ref } from 'react';
 import * as THREE from 'three';
 import {
   getTerrainGroundColor,
@@ -96,12 +96,14 @@ function createDistantTerrain(waterBasins: WaterBasin[]) {
   return geometry;
 }
 
-const DistantTerrain = memo(function DistantTerrain({ waterBasins }: { waterBasins: WaterBasin[] }) {
+type DistantTerrainProps = { waterBasins: WaterBasin[]; ref?: Ref<THREE.Mesh> };
+
+const DistantTerrain = memo(function DistantTerrain({ waterBasins, ref }: DistantTerrainProps) {
   const geometry = useMemo(() => createDistantTerrain(waterBasins), [waterBasins]);
   useEffect(() => () => geometry.dispose(), [geometry]);
 
   return (
-    <mesh geometry={geometry} receiveShadow raycast={() => null}>
+    <mesh ref={ref} geometry={geometry} receiveShadow raycast={() => null}>
       <meshStandardMaterial vertexColors roughness={1} />
     </mesh>
   );
