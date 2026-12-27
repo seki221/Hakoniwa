@@ -17,7 +17,7 @@ type SimulationSceneProps = {
 export default function SimulationScene({ world, onCreatureHover, onCreatureSelect }: SimulationSceneProps) {
   return (
     <>
-      <AnimatedSky time={world.time} />
+      <AnimatedSky time={world.time} weather={world.weather} />
       <WeatherCloudLayer weather={world.weather} />
       <PrecipitationLayer weather={world.weather} />
       <GrassLayer grassBlades={world.grassBlades} />

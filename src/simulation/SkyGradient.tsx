@@ -25,7 +25,26 @@ const SKY_GRADIENT_FRAGMENT_SHADER = `
   uniform vec3 glowColor;
   uniform float glowAmount;
   uniform float dayLayerAmount;
+  uniform bool overcast;
+  uniform vec3 hazeColor;
+  uniform vec3 cloudColor;
+  uniform float cloudOffset;
   varying vec3 vDirection;
+
+  float cloudHash(vec2 cell) {
+    vec3 p = fract(vec3(cell.xyx) * 0.1031);
+    p += dot(p, p.yzx + 33.33);
+    return fract((p.x + p.y) * p.z);
+  }
+
+  float cloudNoise(vec2 p) {
+    vec2 cell = floor(p);
+    vec2 f = fract(p);
+    f = f * f * (3.0 - 2.0 * f);
+    float south = mix(cloudHash(cell), cloudHash(cell + vec2(1.0, 0.0)), f.x);
+    float north = mix(cloudHash(cell + vec2(0.0, 1.0)), cloudHash(cell + 1.0), f.x);
+    return mix(south, north, f.y);
+  }
 
   vec3 getSkyColor(vec3 topColor, vec3 horizonColor, vec3 bottomColor, float height) {
     float horizonBlend = smoothstep(0.08, 0.62, height);
@@ -36,6 +55,19 @@ const SKY_GRADIENT_FRAGMENT_SHADER = `
   }
 
   void main() {
+    if (overcast) {
+      vec3 direction = normalize(vDirection);
+      vec2 cloudUV = direction.xz * 3.0 / max(0.28, 0.28 + direction.y);
+      cloudUV += vec2(cloudOffset, cloudOffset * 0.38);
+      float density = 0.55 * cloudNoise(cloudUV)
+        + 0.28 * cloudNoise(cloudUV * 2.1 + 13.0)
+        + 0.17 * cloudNoise(cloudUV * 4.3 - 4.0);
+      float cover = smoothstep(-0.015, 0.43, direction.y)
+        * mix(0.48, 0.98, smoothstep(0.26, 0.76, density));
+      gl_FragColor = linearToOutputTexel(vec4(mix(hazeColor, cloudColor, cover), 1.0));
+      return;
+    }
+
     float height = clamp(vDirection.y * 0.5 + 0.5, 0.0, 1.0);
     vec3 baseSkyColor = getSkyColor(
       baseTopColor,
@@ -61,7 +93,10 @@ const SKY_GRADIENT_FRAGMENT_SHADER = `
 
 type SkyGradientProps = {
   time: WorldTime;
+  overcast?: { horizon: THREE.Color; clouds: THREE.Color; drift: number };
 };
+
+const UNUSED_CLOUD_COLOR = new THREE.Color();
 
 type SkyPalette = {
   /** 画面上側・頭上側の空色。 */
@@ -132,7 +167,7 @@ const getSkyGradientColors = (time: WorldTime) => {
   };
 };
 
-export function SkyGradient({ time }: SkyGradientProps) {
+export function SkyGradient({ time, overcast }: SkyGradientProps) {
   const groupRef = useRef<THREE.Group | null>(null);
   const materialRef = useRef<THREE.ShaderMaterial | null>(null);
   const geometry = useMemo(
@@ -141,7 +176,7 @@ export function SkyGradient({ time }: SkyGradientProps) {
   );
   const colors = getSkyGradientColors(time);
 
-  useFrame(({ camera }) => {
+  useFrame(({ camera, clock }) => {
     if (groupRef.current) {
       groupRef.current.position.copy(camera.position);
     }
@@ -159,6 +194,13 @@ export function SkyGradient({ time }: SkyGradientProps) {
     materialRef.current.uniforms.glowColor.value.copy(colors.glow);
     materialRef.current.uniforms.glowAmount.value = colors.glowAmount;
     materialRef.current.uniforms.dayLayerAmount.value = colors.dayLayerAmount;
+    const uniforms = materialRef.current.uniforms;
+    uniforms.overcast.value = !!overcast;
+    if (overcast) {
+      uniforms.hazeColor.value.copy(overcast.horizon);
+      uniforms.cloudColor.value.copy(overcast.clouds);
+      uniforms.cloudOffset.value = clock.elapsedTime * overcast.drift;
+    }
   });
 
   return (
@@ -179,6 +221,10 @@ export function SkyGradient({ time }: SkyGradientProps) {
             glowColor: { value: colors.glow },
             glowAmount: { value: colors.glowAmount },
             dayLayerAmount: { value: colors.dayLayerAmount },
+            overcast: { value: !!overcast },
+            hazeColor: { value: overcast?.horizon ?? UNUSED_CLOUD_COLOR.clone() },
+            cloudColor: { value: overcast?.clouds ?? UNUSED_CLOUD_COLOR.clone() },
+            cloudOffset: { value: 0 },
           }}
           depthTest={false}
           depthWrite={false}

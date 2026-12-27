@@ -20,24 +20,6 @@ const CLOUD_PRESETS = {
     depth: 78,
     segments: 20,
   },
-  RAIN: {
-    clusters: 8,
-    opacity: 0.28,
-    bounds: [16, 2.5, 8],
-    height: 180,
-    spread: 125,
-    depth: 86,
-    segments: 12,
-  },
-  SNOW: {
-    clusters: 8,
-    opacity: 0.28,
-    bounds: [16, 2.5, 8],
-    height: 180,
-    spread: 120,
-    depth: 82,
-    segments: 12,
-  },
   FOG: {
     clusters: 8,
     opacity: 0.24,
@@ -77,15 +59,15 @@ const getCloudPosition = (
 };
 
 export default function WeatherCloudLayer({ weather }: WeatherCloudLayerProps) {
+  // The sky shader draws the continuous rain and snow cloud cover.
+  if (weather.condition === 'RAIN' || weather.condition === 'SNOW') return null;
+
   const preset = CLOUD_PRESETS[weather.condition];
   const cloudSpeed = CLOUD_SPEED_BY_WIND[weather.wind];
   const clouds = Array.from({ length: preset.clusters }, (_, index) => index);
 
   return (
     <>
-      {weather.condition === 'FOG' && (
-        <fog attach="fog" args={['#b9c2c7', 7, 42]} />
-      )}
       {clouds.map((index) => (
         <Cloud
           key={`${weather.condition}_${index}`}
