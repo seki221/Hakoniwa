@@ -3,6 +3,7 @@ import { useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import { getDeterministicUnitValue } from '../simulation/systems/environment';
 import type { WeatherState } from '../types/Weather';
+import { CLOUD_BASE_HEIGHT } from '../scene/weatherScenery';
 
 const NEAR_PARTICLES = 1800;
 const FAR_PARTICLES = 6200;
@@ -17,6 +18,7 @@ const vertexShader = /* glsl */ `
   uniform float uTime;
   uniform float uSnow;
   uniform float uNear;
+  uniform float uCloudBase;
   varying float vOpacity;
   varying vec2 vDirection;
 
@@ -50,7 +52,8 @@ const vertexShader = /* glsl */ `
     float seamFade = smoothstep(0.0, 5.0, min(edge.x, min(edge.y, edge.z)));
     float nearFade = smoothstep(1.5, 5.0, distance) * (1.0 - smoothstep(20.0, 35.0, distance));
     float farFade = smoothstep(9.0, 26.0, distance) * (1.0 - smoothstep(150.0, 285.0, distance));
-    vOpacity = seamFade * mix(farFade, nearFade, uNear) * mix(0.48, 0.92, aVariation);
+    float belowCloud = 1.0 - smoothstep(uCloudBase - 6.0, uCloudBase, world.y);
+    vOpacity = belowCloud * seamFade * mix(farFade, nearFade, uNear) * mix(0.48, 0.92, aVariation);
   }
 `;
 
@@ -93,13 +96,14 @@ function PrecipitationField({ weather, near }: { weather: WeatherState; near: bo
   }, [capacity, near]);
 
   const uniforms = useMemo(() => ({
-    uSpan: { value: near ? new THREE.Vector3(58, 56, 58) : new THREE.Vector3(360, 210, 360) },
+    uSpan: { value: near ? new THREE.Vector3(58, 56, 58) : new THREE.Vector3(360, CLOUD_BASE_HEIGHT + 4, 360) },
     uOrigin: { value: near ? new THREE.Vector3() : new THREE.Vector3(-180, -4, -180) },
     uVelocity: { value: new THREE.Vector3() },
     uViewport: { value: new THREE.Vector2() },
     uTime: { value: 0 },
     uSnow: { value: Number(snow) },
     uNear: { value: Number(near) },
+    uCloudBase: { value: CLOUD_BASE_HEIGHT },
     uColor: { value: new THREE.Color(snow ? '#f6faff' : '#d4e5f2') },
   }), [near, snow]);
 

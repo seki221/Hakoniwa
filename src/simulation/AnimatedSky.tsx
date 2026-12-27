@@ -1,9 +1,13 @@
 import * as THREE from 'three';
+import { useRef } from 'react';
+import { useFrame } from '@react-three/fiber';
 import type { WorldTime } from '../types/WorldTime';
 import type { WeatherState } from '../types/Weather';
 import { Moon } from './Moon';
 import { NightStars } from './NightStars';
 import { SkyGradient } from './SkyGradient';
+import WeatherCloudLayer from '../components/WeatherCloudLayer';
+import { CLOUD_BASE_HEIGHT } from '../scene/weatherScenery';
 import { getDaylightAmount, getSunPosition } from './systems/sky';
 
 type AnimatedSkyProps = {
@@ -16,11 +20,12 @@ const PRE_DAWN_COLOR = new THREE.Color('#14203a');
 const DUSK_COLOR = new THREE.Color('#f0690a');
 const DAY_COLOR = new THREE.Color('#87c7ff');
 const OVERCAST_NIGHT = new THREE.Color('#111721');
-const PRECIPITATION_SKY = {
+const CLEAR_CLOUDS = new THREE.Color('#ecedf1');
+const OVERCAST_SKY = {
+  CLOUDY: { horizon: new THREE.Color('#bdc7cd'), clouds: new THREE.Color('#87959f'), fogFar: 850, sun: 0.48 },
   RAIN: { horizon: new THREE.Color('#a7afb3'), clouds: new THREE.Color('#59636c'), fogFar: 625, sun: 0.2 },
   SNOW: { horizon: new THREE.Color('#d3d8dc'), clouds: new THREE.Color('#a2aab3'), fogFar: 515, sun: 0.33 },
 };
-const CLOUD_DRIFT = { CALM: 0.003, BREEZE: 0.009, GALE: 0.017, STORM: 0.025 };
 
 const mixColor = (
   from: THREE.Color,
@@ -53,34 +58,52 @@ const getBackgroundColor = (time: WorldTime): string => {
   return DAY_COLOR.getStyle();
 };
 
+function WeatherHaze({ color, near, far, aboveCloud }: {
+  color: THREE.ColorRepresentation;
+  near: number;
+  far: number;
+  aboveCloud: boolean;
+}) {
+  const fog = useRef<THREE.Fog>(null);
+  useFrame(({ camera }) => {
+    if (!fog.current) return;
+    const height = aboveCloud ? Math.max(0, camera.position.y - CLOUD_BASE_HEIGHT) : 0;
+    fog.current.color.set(color);
+    fog.current.near = near + height * 0.86;
+    fog.current.far = far + height * 1.2;
+  });
+  return <fog ref={fog} attach="fog" args={[0xffffff]} />;
+}
+
 export function AnimatedSky({ time, weather }: AnimatedSkyProps) {
   const daylight = getDaylightAmount(time);
   const sunPosition = getSunPosition(time);
   const condition = weather.condition;
-  const precipitation = condition === 'RAIN' || condition === 'SNOW'
-    ? PRECIPITATION_SKY[condition]
+  const weatherSky = condition === 'RAIN' || condition === 'SNOW' || condition === 'CLOUDY'
+    ? OVERCAST_SKY[condition]
     : undefined;
   const intensity = THREE.MathUtils.clamp(weather.precipitation, 0, 1);
   const skyLight = 0.04 + daylight * 0.96;
-  const overcast = precipitation && {
-    horizon: OVERCAST_NIGHT.clone().lerp(precipitation.horizon, skyLight),
-    clouds: OVERCAST_NIGHT.clone().lerp(precipitation.clouds, skyLight * (1 - 0.19 * intensity)),
-    drift: CLOUD_DRIFT[weather.wind],
+  const overcast = weatherSky && {
+    horizon: OVERCAST_NIGHT.clone().lerp(weatherSky.horizon, skyLight),
+    clouds: OVERCAST_NIGHT.clone().lerp(weatherSky.clouds, skyLight * (1 - 0.19 * intensity)),
   };
-  const haze: [THREE.ColorRepresentation, number, number] | undefined = overcast && precipitation
-    ? [overcast.horizon, 75, precipitation.fogFar - 145 * intensity]
+  const cloudColor = overcast?.clouds ?? OVERCAST_NIGHT.clone().lerp(CLEAR_CLOUDS, skyLight);
+  const haze: [THREE.ColorRepresentation, number, number] | undefined = overcast && weatherSky
+    ? [overcast.horizon, 75, weatherSky.fogFar - 145 * intensity]
     : condition === 'FOG' ? ['#b9c2c7', 7, 42] : undefined;
 
   return (
     <>
       <color attach="background" args={[overcast?.horizon ?? getBackgroundColor(time)]} />
-      {haze && <fog attach="fog" args={haze} />}
+      {haze && <WeatherHaze color={haze[0]} near={haze[1]} far={haze[2]} aboveCloud={!!weatherSky} />}
       <SkyGradient time={time} overcast={overcast} />
-      <ambientLight intensity={0.12 + daylight * (precipitation ? 0.58 : 0.5)} />
+      <WeatherCloudLayer weather={weather} color={cloudColor} />
+      <ambientLight intensity={0.12 + daylight * (weatherSky ? 0.58 : 0.5)} />
       <directionalLight
         position={sunPosition}
-        intensity={precipitation ? 0.03 + daylight * precipitation.sun : 0.15 + daylight * 1.2}
-        color={precipitation ? '#e7edf5' : daylight < 0.5 ? '#ff9f70' : '#ffffff'}
+        intensity={weatherSky ? 0.03 + daylight * weatherSky.sun : 0.15 + daylight * 1.2}
+        color={weatherSky ? '#e7edf5' : daylight < 0.5 ? '#ff9f70' : '#ffffff'}
         castShadow
       />
       {!overcast && <NightStars time={time} />}
