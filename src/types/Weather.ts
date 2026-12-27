@@ -1,4 +1,4 @@
-export type WeatherCondition = 'SUNNY' | 'CLOUDY' | 'RAIN' | 'FOG';
+export type WeatherCondition = 'SUNNY' | 'CLOUDY' | 'RAIN' | 'SNOW' | 'FOG';
 export type WindState = 'CALM' | 'BREEZE' | 'GALE' | 'STORM';
 
 export type WeatherState = {

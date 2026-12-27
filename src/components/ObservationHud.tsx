@@ -4,7 +4,7 @@ import {
   BEHAVIOR_LABELS, DEATH_CAUSE_LABELS, formatWorldTime, type ObservationEvent, type WorldObserver,
 } from '../simulation/observation';
 
-const WEATHER_LABELS = { SUNNY: '晴れ', CLOUDY: '曇り', RAIN: '雨', FOG: '霧' };
+const WEATHER_LABELS = { SUNNY: '晴れ', CLOUDY: '曇り', RAIN: '雨', SNOW: '雪', FOG: '霧' };
 const PRODUCTION_URL = 'https://hakoniwa-inky.vercel.app/';
 
 export function EventList({ events }: { events: ObservationEvent[] }) {
@@ -74,7 +74,7 @@ export default function ObservationHud({ observer, status, errorMessage, onSelec
       <div className="observation-weather">
         <strong>{WEATHER_LABELS[world.weather.condition]}</strong>
         <span>次の切替まで {Math.max(0, Math.ceil(world.weather.remainingMinutes))} ゲーム分</span>
-        <span>雨量 {world.weather.precipitation.toFixed(2)} · {world.weather.temperature}℃ · 湿度 {Math.round(world.weather.humidity * 100)}%</span>
+        <span>降水量 {world.weather.precipitation.toFixed(2)} · {world.weather.temperature}℃ · 湿度 {Math.round(world.weather.humidity * 100)}%</span>
       </div>
       <ConnectionOverlay status={status} errorMessage={errorMessage} />
       {window.location.hostname.endsWith('.vercel.app') && window.location.origin !== new URL(PRODUCTION_URL).origin && (

@@ -47,6 +47,16 @@ const WEATHER_PATTERNS = [
     weight: 2,
   },
   {
+    condition: 'SNOW',
+    wind: 'BREEZE',
+    temperature: -2,
+    humidity: 0.85,
+    precipitation: 0.6,
+    minDurationMinutes: 60,
+    maxDurationMinutes: 180,
+    weight: 1,
+  },
+  {
     condition: 'FOG',
     wind: 'CALM',
     temperature: 15,

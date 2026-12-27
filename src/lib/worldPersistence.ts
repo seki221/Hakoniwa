@@ -132,7 +132,7 @@ const isStoredWorld = (value: unknown): value is StoredWorldState => {
     && candidate.waterSources.every((source) => source && typeof source.basinId === 'string'
       && [source.amount, source.capacity].every(Number.isFinite))
     && candidate.weather !== undefined && candidate.weather !== null
-    && ['SUNNY', 'CLOUDY', 'RAIN', 'FOG'].includes(candidate.weather.condition)
+    && ['SUNNY', 'CLOUDY', 'RAIN', 'SNOW', 'FOG'].includes(candidate.weather.condition)
     && [candidate.weather.remainingMinutes, candidate.weather.precipitation, candidate.weather.temperature, candidate.weather.humidity].every(Number.isFinite);
 };
 
