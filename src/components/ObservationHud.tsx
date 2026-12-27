@@ -47,7 +47,8 @@ type ObservationHudProps = {
 export default function ObservationHud({ observer, status, errorMessage, onSelect }: ObservationHudProps) {
   const [isOpen, setIsOpen] = useState(true);
   const contentId = useId();
-  const { world, creatures, events, births, deaths } = useSyncExternalStore(observer.subscribe, observer.getSnapshot);
+  const { world, creatures, events } = useSyncExternalStore(observer.subscribe, observer.getSnapshot);
+  const { births = 0, deaths = 0, startedDay = world.time.day } = world.populationTotals ?? {};
   return (
     <aside className={`observation-hud${isOpen ? '' : ' observation-hud--collapsed'}`} aria-label="箱庭の観察">
       <div className="observation-hud__heading">
@@ -71,6 +72,7 @@ export default function ObservationHud({ observer, status, errorMessage, onSelec
         <span>生存 <strong>{creatures.length}</strong>体</span>
         <span>出生 +{births} / 死亡 {deaths}</span>
       </div>
+      {startedDay > 0 && <p className="observation-note">出生・死亡は{startedDay + 1}日目の記録開始からの累計です。</p>}
       <div className="observation-weather">
         <strong>{WEATHER_LABELS[world.weather.condition]}</strong>
         <span>次の切替まで {Math.max(0, Math.ceil(world.weather.remainingMinutes))} ゲーム分</span>
@@ -94,7 +96,7 @@ export default function ObservationHud({ observer, status, errorMessage, onSelec
       <details className="observation-disclosure">
         <summary>出生・死亡履歴 <span>{events.length}</span></summary>
         <div className="observation-scroll"><EventList events={events} /></div>
-        <p className="observation-note">この起動中の最新100件。初期個体は出生に数えません。</p>
+        <p className="observation-note">この起動中の最新100件です。上の累計は保存時点まで引き継がれます。</p>
       </details>
       <p className="observation-note">個体にカーソルで詳細 · クリックで固定 · Escで閉じる</p>
       </div>

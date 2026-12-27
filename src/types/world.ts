@@ -6,6 +6,11 @@ import type { WeatherState } from './Weather';
 import type { RestArea } from './restArea';
 
 export type WorldState = {
+  populationTotals?: {
+    births: number;
+    deaths: number;
+    startedDay: number;
+  };
   fieldLimit?: number;
   restAreas?: RestArea[];
   creatures: CreatureState[];

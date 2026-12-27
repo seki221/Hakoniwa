@@ -41,16 +41,12 @@ export type ObservationSnapshot = {
   world: WorldState;
   creatures: ObservedCreature[];
   events: ObservationEvent[];
-  births: number;
-  deaths: number;
 };
 
-/** Observation stays outside WorldState: no changes to save data or simulation rules. */
+/** Keep the recent event history and on-screen identities local to this session. */
 export function createWorldObserver(initialWorld: WorldState) {
   let serial = 0;
   let eventSerial = 0;
-  let births = 0;
-  let deaths = 0;
   let events: ObservationEvent[] = [];
   const active = new Map<string, ObservedCreature>();
   const listeners = new Set<() => void>();
@@ -61,7 +57,7 @@ export function createWorldObserver(initialWorld: WorldState) {
   initialWorld.creatures.forEach((creature) => active.set(creature.id, observe(creature)));
   let lastPublishedAt = initialWorld.time.elapsedSeconds;
   let snapshot: ObservationSnapshot = {
-    world: initialWorld, creatures: [...active.values()], events, births, deaths,
+    world: initialWorld, creatures: [...active.values()], events,
   };
 
   return {
@@ -86,7 +82,6 @@ export function createWorldObserver(initialWorld: WorldState) {
           causes: death?.causes ?? null,
         });
         active.delete(id);
-        deaths += 1;
       }
       for (const creature of world.creatures) {
         const existing = active.get(creature.id);
@@ -100,14 +95,13 @@ export function createWorldObserver(initialWorld: WorldState) {
           });
           active.set(creature.id, subject);
           additions.push({ id: ++eventSerial, kind: 'BIRTH', time: world.time, subject, parentKeys });
-          births += 1;
         }
       }
       if (additions.length) events = [...additions.reverse(), ...events].slice(0, 100);
       // Status text needs a few updates per second, rather than a DOM render per frame.
       if (!additions.length && world.time.elapsedSeconds - lastPublishedAt < 0.25) return;
       lastPublishedAt = world.time.elapsedSeconds;
-      snapshot = { world, creatures: [...active.values()], events, births, deaths };
+      snapshot = { world, creatures: [...active.values()], events };
       listeners.forEach((listener) => listener());
     },
   };

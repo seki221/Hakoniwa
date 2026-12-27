@@ -29,7 +29,7 @@ const { createInitialWorld, createWorldObserver, describeCreatureBehavior, getTe
 
 const initial = createInitialWorld();
 const observer = createWorldObserver(initial);
-assert.equal(observer.getSnapshot().births, 0, 'initial population is not a birth event');
+assert.equal(observer.getSnapshot().events.length, 0, 'initial population is not a birth event');
 const first = initial.creatures[0];
 const originalKey = observer.getKey(first.id);
 const nextWorld = (creatures, elapsedSeconds) => ({ ...initial, creatures, time: { ...initial.time, elapsedSeconds } });
@@ -38,18 +38,16 @@ const unsubscribe = observer.subscribe(() => { notifications += 1; });
 observer.record(nextWorld(initial.creatures, 0.1));
 assert.equal(notifications, 0, 'DOM snapshots are throttled');
 observer.record(nextWorld(initial.creatures.slice(1), 0.11));
-assert.equal(observer.getSnapshot().deaths, 1, 'death event publishes immediately');
+assert.equal(observer.getSnapshot().events[0].kind, 'DEATH', 'death event publishes immediately');
 observer.record(nextWorld([...initial.creatures.slice(1), { ...first, generation: 1, parentIds: [initial.creatures[1].id] }], 0.12));
 assert.notEqual(observer.getKey(first.id), originalKey, 'reused simulation ID gets a distinct observation identity');
-assert.equal(observer.getSnapshot().births, 1);
+assert.equal(observer.getSnapshot().events[0].kind, 'BIRTH');
 assert.equal(observer.getSnapshot().events[0].parentKeys[0], observer.getKey(initial.creatures[1].id));
 for (let i = 0; i < 60; i += 1) {
   observer.record(nextWorld(initial.creatures.slice(1), i + 1));
   observer.record(nextWorld(initial.creatures, i + 1.1));
 }
 assert.equal(observer.getSnapshot().events.length, 100, 'history stays bounded');
-assert.equal(observer.getSnapshot().births, 61);
-assert.equal(observer.getSnapshot().deaths, 61);
 unsubscribe();
 assert.match(describeCreatureBehavior({ ...first, state: 'RESTING', thirst: 20 }), /目標が解除/);
 assert.match(describeCreatureBehavior({ ...first, state: 'EATING', hunger: 100 }), /その場に留まって/);

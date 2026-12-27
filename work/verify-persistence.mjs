@@ -14,6 +14,7 @@ const bundle = await rolldown({
       if (id === '\0test-entry') return `
         export { saveWorld, loadOrCreateWorld } from '${root}/src/lib/worldPersistence.ts';
         export { createInitialWorld } from '${root}/src/simulation/createInitialWorld.ts';
+        export { stepWorld } from '${root}/src/simulation/stepWorld.ts';
         export { ensureAnonymousSession } from '${root}/src/lib/auth.ts';
         export { supabase as testClient } from '${root}/src/lib/supabase.ts';
         export { formatError, WorldSaveConflict } from '${root}/src/lib/errors.ts';`;
@@ -76,7 +77,7 @@ globalThis.persistenceTestFetch = async (input, init) => {
 
 await bundle.write({ file: `${temporary}/test.mjs`, format: 'esm' });
 await bundle.close();
-const { saveWorld, loadOrCreateWorld, createInitialWorld, formatError, WorldSaveConflict, ensureAnonymousSession, testClient } = await import(pathToFileURL(`${temporary}/test.mjs`));
+const { saveWorld, loadOrCreateWorld, createInitialWorld, stepWorld, formatError, WorldSaveConflict, ensureAnonymousSession, testClient } = await import(pathToFileURL(`${temporary}/test.mjs`));
 await Promise.all([ensureAnonymousSession(), ensureAnonymousSession()]);
 assert.equal(signups, 1, 'parallel startup creates at most one anonymous session');
 await ensureAnonymousSession();
@@ -85,6 +86,28 @@ await testClient.auth.signOut();
 await ensureAnonymousSession();
 assert.equal(signups, 2, 'a resolved user is not cached after logout');
 const world = createInitialWorld();
+assert.deepEqual(world.populationTotals, { births: 0, deaths: 0, startedDay: 0 });
+const [female, male, dying] = world.creatures;
+const populationFixture = {
+  ...world,
+  creatures: [
+    { ...female, age: 800, partnerId: male.id, reproductionTimer: 0 },
+    { ...male, age: 800, partnerId: female.id, position: female.position.clone(), reproductionTimer: 0 },
+    { ...dying, age: dying.lifeExpectancy },
+  ],
+};
+const originalRandom = Math.random;
+try {
+  Math.random = () => 0.1;
+  const { world: next, deaths } = stepWorld(populationFixture, 0.1);
+  assert.equal(next.creatures.length, 3, 'one birth and one death can leave the population unchanged');
+  assert.equal(deaths.length, 1);
+  assert.deepEqual(next.populationTotals, { births: 1, deaths: 1, startedDay: 0 });
+  assert.equal(next.creatures.filter((creature) => creature.generation === 1).length, 1);
+  world.populationTotals = next.populationTotals;
+} finally {
+  Math.random = originalRandom;
+}
 world.weather = { ...world.weather, condition: 'SNOW', temperature: -2, precipitation: 0.6 };
 world.creatures[0].knownWaterSources = [{ sourceId: world.waterSources[0].id, learnedBy: 'SHARED' }];
 world.creatures[0].familiarWaterSourceId = world.waterSources[0].id;
@@ -103,6 +126,9 @@ assert.deepEqual(snapshots.map((row) => row.tick), [13, 14, 15, 16, 17]);
 const loaded = await loadOrCreateWorld({ id: 'test-user' }, () => { throw Error('must not reinitialize'); });
 assert.equal(loaded.world.time.tick, 17);
 assert.deepEqual(loaded.world.weather, world.weather, 'snow weather survives save and reload');
+assert.deepEqual(loaded.world.populationTotals, world.populationTotals, 'birth and death totals survive a reload');
+assert.equal(loaded.world.creatures[0].reproductionTimer, world.creatures[0].reproductionTimer, 'reproduction countdown survives a reload');
+assert.equal(loaded.world.creatures[0].age, world.creatures[0].age);
 assert.equal(loaded.world.fieldLimit, world.fieldLimit, 'new worlds retain their field bounds');
 assert.deepEqual(loaded.world.restAreas, world.restAreas, 'rest areas survive save and reload');
 assert.deepEqual(loaded.world.creatures[0].knownWaterSources, world.creatures[0].knownWaterSources);
@@ -112,6 +138,8 @@ assert.equal(typeof loaded.world.creatures[0].position.distanceTo, 'function', '
 const legacySnapshot = snapshots.find((snapshot) => snapshot.tick === 17).state;
 delete legacySnapshot.fieldLimit;
 delete legacySnapshot.restAreas;
+delete legacySnapshot.populationTotals;
+legacySnapshot.time = { ...legacySnapshot.time, day: 4, elapsedSeconds: 4 * 24 * 60 / legacySnapshot.time.speed };
 for (const creature of legacySnapshot.creatures) {
   delete creature.knownWaterSources;
   delete creature.familiarWaterSourceId;
@@ -122,6 +150,13 @@ assert.equal(legacy.world.fieldLimit, undefined, 'old snapshots load without fie
 assert.equal(legacy.world.restAreas, undefined, 'old snapshots load without rest areas');
 assert.equal(legacy.world.creatures[0].knownWaterSources, undefined, 'old snapshots load without water knowledge');
 assert.equal(legacy.world.time.tick, 17);
+assert.equal(legacy.world.populationTotals, undefined, 'old saves have no preceding totals');
+assert.deepEqual(stepWorld({ ...legacy.world, creatures: [] }, 0.1).world.populationTotals,
+  { births: 0, deaths: 0, startedDay: 4 }, 'legacy totals start at the saved day');
+for (const populationTotals of [null, { births: -1, deaths: 0, startedDay: 4 }, { births: 0, deaths: 0, startedDay: 5 }]) {
+  snapshots = [{ id: 90, tick: 18, state: { ...legacySnapshot, populationTotals } }];
+  await assert.rejects(loadOrCreateWorld({ id: 'test-user' }, createInitialWorld), /形式が不正/);
+}
 for (const tampering of [{ mealTimeRemaining: 3600 }, { mealTimeRemaining: -1 }, { familiarWaterSourceId: {} }]) {
   const invalidState = structuredClone(legacySnapshot);
   Object.assign(invalidState.creatures[0], tampering);

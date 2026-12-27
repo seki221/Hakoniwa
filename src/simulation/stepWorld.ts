@@ -151,13 +151,17 @@ export const stepWorld = (
     weather,
     delta,
   );
-  const { creatures: livingCreatures, deaths } = updateCreatureLifeCycles(
+  const { creatures: livingCreatures, deaths, births } = updateCreatureLifeCycles(
     creatures,
     world.waterBasins,
     waterSources,
     fieldLimit,
     delta,
   );
+  const totals = world.populationTotals ?? { births: 0, deaths: 0, startedDay: world.time.day };
+  const populationTotals = births || deaths.length
+    ? { ...totals, births: totals.births + births, deaths: totals.deaths + deaths.length }
+    : totals;
 
   return {
     world: {
@@ -166,6 +170,7 @@ export const stepWorld = (
       weather,
       restAreas,
       creatures: livingCreatures,
+      populationTotals,
       grassBlades,
       plantFoods,
       waterSources,

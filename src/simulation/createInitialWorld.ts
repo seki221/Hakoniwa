@@ -111,6 +111,7 @@ export const createInitialWorld = (): WorldState => {
 
   return {
     fieldLimit,
+    populationTotals: { births: 0, deaths: 0, startedDay: 0 },
     restAreas,
     creatures,
     grassBlades,

@@ -109,6 +109,12 @@ const isStoredWorld = (value: unknown): value is StoredWorldState => {
     && Number.isInteger(candidate.time?.tick) && candidate.time.tick >= 0
     && candidate.time.elapsedSeconds >= 0 && candidate.time.speed > 0
     && [candidate.time.day, candidate.time.hour, candidate.time.minute].every(Number.isFinite)
+    && (candidate.populationTotals === undefined || (
+      candidate.populationTotals !== null
+      && [candidate.populationTotals.births, candidate.populationTotals.deaths, candidate.populationTotals.startedDay]
+        .every((count) => Number.isSafeInteger(count) && count >= 0)
+      && candidate.populationTotals.startedDay <= candidate.time.day
+    ))
     && candidate.creatures.every((creature) => creature &&
       [creature.age, creature.lifeExpectancy, creature.hunger, creature.thirst, creature.stamina].every(Number.isFinite)
       && (creature.familiarWaterSourceId == null || typeof creature.familiarWaterSourceId === 'string')

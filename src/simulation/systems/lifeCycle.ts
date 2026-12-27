@@ -148,7 +148,7 @@ export const updateCreatureLifeCycles = (
   waterSources: WaterSource[],
   fieldLimit: number,
   delta: number,
-): { creatures: CreatureState[]; deaths: CreatureDeath[] } => {
+): { creatures: CreatureState[]; deaths: CreatureDeath[]; births: number } => {
   const livingCreatures: CreatureState[] = [];
   const deaths: CreatureDeath[] = [];
   for (const creature of creatures) {
@@ -174,7 +174,7 @@ export const updateCreatureLifeCycles = (
   }
   const pairedCreatures = pairEligibleCreatures(livingCreatures, delta);
   const availableSlots = REPRODUCTION_PROFILE.maxCreatures - pairedCreatures.length;
-  if (availableSlots <= 0) return { creatures: pairedCreatures, deaths };
+  if (availableSlots <= 0) return { creatures: pairedCreatures, deaths, births: 0 };
 
   const usedIds = new Set(creatures.map((creature) => creature.id));
   let serial = 0;
@@ -221,5 +221,5 @@ export const updateCreatureLifeCycles = (
     return { ...creature, reproductionTimer };
   });
 
-  return { creatures: [...updatedCreatures, ...offspring], deaths };
+  return { creatures: [...updatedCreatures, ...offspring], deaths, births: offspring.length };
 };
