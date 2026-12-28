@@ -27,6 +27,7 @@ const fragmentShader = /* glsl */ `
   uniform vec3 uCloudColor;
   uniform vec3 uCover;
   uniform float uOffset;
+  uniform float uTopOpacity;
   varying vec3 vWorld;
 
   float hash(vec2 cell) {
@@ -52,7 +53,7 @@ const fragmentShader = /* glsl */ `
     float cover = smoothstep(uCover.x, uCover.y, density);
     // Seen from outside the cloud layer, land is still discernible below.
     float topView = smoothstep(-5.0, 22.0, cameraPosition.y - vWorld.y);
-    float opacity = uCover.z * cover * mix(1.0, 0.52, topView) * distanceFade * edgeFade;
+    float opacity = uCover.z * cover * mix(1.0, uTopOpacity, topView) * distanceFade * edgeFade;
     if (opacity < 0.01) discard;
     vec3 color = uCloudColor * mix(1.24, 0.72, density) * mix(1.0, 1.35, topView);
     gl_FragColor = linearToOutputTexel(vec4(color, opacity));
@@ -65,13 +66,15 @@ export default function WeatherCloudLayer({ weather, color }: { weather: Weather
     uCloudColor: { value: new THREE.Color() },
     uCover: { value: new THREE.Vector3() },
     uOffset: { value: 0 },
+    uTopOpacity: { value: 0.52 },
   }), []);
 
   useFrame((_, delta) => {
     if (!ref.current) return;
-    const { uCloudColor, uCover, uOffset } = ref.current.uniforms;
+    const { uCloudColor, uCover, uOffset, uTopOpacity } = ref.current.uniforms;
     uCloudColor.value.copy(color);
     uCover.value.set(...COVER[weather.condition]);
+    uTopOpacity.value = weather.condition === 'SNOW' ? 0.34 : 0.52;
     uOffset.value += Math.min(delta, 0.1) * (CLOUD_SPEED[weather.wind] ?? CLOUD_SPEED.BREEZE);
   });
 

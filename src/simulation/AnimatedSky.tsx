@@ -58,18 +58,18 @@ const getBackgroundColor = (time: WorldTime): string => {
   return DAY_COLOR.getStyle();
 };
 
-function WeatherHaze({ color, near, far, aboveCloud }: {
+function WeatherHaze({ color, near, far, condition }: {
   color: THREE.ColorRepresentation;
   near: number;
   far: number;
-  aboveCloud: boolean;
+  condition: WeatherState['condition'];
 }) {
   const fog = useRef<THREE.Fog>(null);
   useFrame(({ camera }) => {
     if (!fog.current) return;
-    const height = aboveCloud ? Math.max(0, camera.position.y - CLOUD_BASE_HEIGHT) : 0;
+    const height = condition === 'FOG' ? 0 : Math.max(0, camera.position.y - CLOUD_BASE_HEIGHT);
     fog.current.color.set(color);
-    fog.current.near = near + height * 0.86;
+    fog.current.near = near + height * (condition === 'SNOW' ? 1.12 : 0.86);
     fog.current.far = far + height * 1.2;
   });
   return <fog ref={fog} attach="fog" args={[0xffffff]} />;
@@ -96,7 +96,7 @@ export function AnimatedSky({ time, weather }: AnimatedSkyProps) {
   return (
     <>
       <color attach="background" args={[overcast?.horizon ?? getBackgroundColor(time)]} />
-      {haze && <WeatherHaze color={haze[0]} near={haze[1]} far={haze[2]} aboveCloud={!!weatherSky} />}
+      {haze && <WeatherHaze color={haze[0]} near={haze[1]} far={haze[2]} condition={condition} />}
       <SkyGradient time={time} overcast={overcast} />
       <WeatherCloudLayer weather={weather} color={cloudColor} />
       <ambientLight intensity={0.12 + daylight * (weatherSky ? 0.58 : 0.5)} />
