@@ -30,7 +30,7 @@ const getTargetWaterSource = (
   const isDehydrated = creature.thirst >= DEHYDRATED_THIRST;
   for (const target of targets) {
     if (!creature.knownWaterSources?.some(({ sourceId }) => sourceId === target.source.id)) continue;
-    if (target.source.id === creature.targetWaterSourceId && (!isDehydrated || creature.state === 'DRINKING')) {
+    if (target.source.id === creature.targetWaterSourceId) {
       return target;
     }
 

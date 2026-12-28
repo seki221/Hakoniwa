@@ -3,6 +3,7 @@ import type { User } from '@supabase/supabase-js';
 import type { WorldState } from '../types/world';
 import { TERRAIN_SIZE } from '../simulation/systems/environment';
 import { MEAL_DURATION_SECONDS } from '../simulation/systems/foodSeeking';
+import { MAX_TREES, SHELTER_CAPACITY, TREE_CANOPY_RADIUS } from '../simulation/systems/rainShelter';
 import { MAX_REST_AREAS, REST_AREA_RADIUS } from '../simulation/systems/restAreas';
 import { LEGACY_FIELD_LIMIT } from '../simulation/systems/space';
 import { supabase } from './supabase';
@@ -98,6 +99,13 @@ const isStoredWorld = (value: unknown): value is StoredWorldState => {
       Number.isFinite(candidate.fieldLimit) && candidate.fieldLimit > 0 && candidate.fieldLimit <= TERRAIN_SIZE / 2
     ))
     && (candidate.restAreas === undefined || areStoredRestAreas(candidate.restAreas, candidate.fieldLimit ?? LEGACY_FIELD_LIMIT))
+    && (candidate.trees === undefined || (
+      Array.isArray(candidate.trees) && candidate.trees.length <= MAX_TREES
+      && new Set(candidate.trees.map((tree) => tree?.id)).size === candidate.trees.length
+      && candidate.trees.every((tree) => tree && typeof tree.id === 'string'
+        && Number.isFinite(tree.x) && Number.isFinite(tree.z)
+        && Math.max(Math.abs(tree.x), Math.abs(tree.z)) + TREE_CANOPY_RADIUS <= (candidate.fieldLimit ?? LEGACY_FIELD_LIMIT))
+    ))
     && Array.isArray(candidate.grassBlades)
     && Array.isArray(candidate.plantFoods)
     && Array.isArray(candidate.waterBasins)
@@ -118,6 +126,11 @@ const isStoredWorld = (value: unknown): value is StoredWorldState => {
     && candidate.creatures.every((creature) => creature &&
       [creature.age, creature.lifeExpectancy, creature.hunger, creature.thirst, creature.stamina].every(Number.isFinite)
       && (creature.familiarWaterSourceId == null || typeof creature.familiarWaterSourceId === 'string')
+      && (creature.rainShelter === undefined || (
+        creature.rainShelter !== null && typeof creature.rainShelter.treeId === 'string'
+        && Number.isInteger(creature.rainShelter.slot)
+        && creature.rainShelter.slot >= 0 && creature.rainShelter.slot < SHELTER_CAPACITY
+      ))
       && (creature.mealTimeRemaining === undefined || (
         Number.isFinite(creature.mealTimeRemaining)
         && creature.mealTimeRemaining >= 0 && creature.mealTimeRemaining <= MEAL_DURATION_SECONDS

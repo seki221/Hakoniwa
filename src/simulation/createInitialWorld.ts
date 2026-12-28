@@ -19,6 +19,7 @@ import { createInitialGrassBlades } from './systems/grassSpawning';
 import { createInitialWaterBodies } from './systems/waterSourceSpawning';
 import { createInitialWeather } from './systems/Weather';
 import { createInitialPlantFoods } from './systems/plantFoodSpawning';
+import { createTrees } from './systems/rainShelter';
 import { assignRestAreas, createRestAreas } from './systems/restAreas';
 
 const MIN_SPACING = 2.5;
@@ -112,6 +113,7 @@ export const createInitialWorld = (): WorldState => {
   return {
     fieldLimit,
     populationTotals: { births: 0, deaths: 0, startedDay: 0 },
+    trees: createTrees(fieldLimit, waterBasins),
     restAreas,
     creatures,
     grassBlades,

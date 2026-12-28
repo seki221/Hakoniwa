@@ -49,7 +49,7 @@ for (let i = 0; i < 60; i += 1) {
 }
 assert.equal(observer.getSnapshot().events.length, 100, 'history stays bounded');
 unsubscribe();
-assert.match(describeCreatureBehavior({ ...first, state: 'RESTING', thirst: 20 }), /目標が解除/);
+assert.match(describeCreatureBehavior({ ...first, state: 'RESTING', thirst: 20, targetWaterSourceId: 'pond' }), /同じ水場へ/);
 assert.match(describeCreatureBehavior({ ...first, state: 'EATING', hunger: 100 }), /その場に留まって/);
 assert.match(describeCreatureBehavior({ ...first, state: 'WANDERING', thirst: 0, wanderDirection: new first.position.constructor() }), /立ち止まり/);
 
@@ -62,6 +62,7 @@ try {
   page.on('pageerror', (error) => errors.push(error.message));
   // A reproducible visual fixture, including one death, loaded through the real read path.
   const fixture = createInitialWorld();
+  delete fixture.trees;
   delete fixture.fieldLimit; // Use the original close-up camera for the hover fixture.
   fixture.waterBasins = [];
   fixture.waterSources = [];

@@ -23,3 +23,5 @@ export type PlantFood = {
   isAvailable: boolean;
   regrowsAt: number;
 };
+
+export type Tree = { id: string; x: number; z: number };

@@ -9,6 +9,8 @@ export type CreatureBehaviorState =
   | 'HEADING_TO_FOOD'
   | 'EATING'
   | 'RETURNING_TO_REST_AREA'
+  | 'HEADING_TO_SHELTER'
+  | 'SHELTERING'
   | 'RESTING';
 
 export type CreatureStaminaProfile = {
@@ -36,6 +38,7 @@ export type CreatureState = {
   velocity: THREE.Vector3;
   wanderDirection: THREE.Vector3;
   wanderTimer: number;
+  rainShelter?: { treeId: string; slot: number };
   targetWaterSourceId: string | null;
   knownWaterSources?: KnownWaterSource[];
   familiarWaterSourceId?: string | null;

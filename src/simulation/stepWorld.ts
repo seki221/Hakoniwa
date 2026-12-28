@@ -1,3 +1,4 @@
+import { chooseRainShelter, createTrees, updateRainShelter } from './systems/rainShelter';
 import type { WorldState } from '../types/world';
 import {
   recoverRestingCreature,
@@ -34,6 +35,7 @@ export const stepWorld = (
   delta: number,
 ): { world: WorldState; deaths: CreatureDeath[] } => {
   const fieldLimit = world.fieldLimit ?? LEGACY_FIELD_LIMIT;
+  const trees = world.trees ?? createTrees(fieldLimit, world.waterBasins);
   const restAreas = world.restAreas ?? createRestAreas(fieldLimit, world.waterBasins);
   const housedCreatures = world.restAreas ? world.creatures : assignRestAreas(world.creatures, restAreas);
   const time = updateWorldTime(world.time, delta);
@@ -55,18 +57,42 @@ export const stepWorld = (
   let plantFoods = updatePlantFoodRegrowth(world.plantFoods, time.elapsedSeconds);
 
   const creatures = needyCreatures.reduce<WorldState['creatures']>(
-    (updatedCreatures, creature, index) => {
+    (updatedCreatures, previousCreature, index) => {
       const movementContext = [
         ...updatedCreatures,
         ...needyCreatures.slice(index + 1),
       ];
 
-      const needsWater = shouldCreatureSeekWater(creature);
+      const needsWater = shouldCreatureSeekWater(previousCreature);
+      const shelter = weather.condition === 'RAIN' && !needsWater
+        && previousCreature.state !== 'EATING'
+        && (!shouldForceRest(previousCreature) || previousCreature.state === 'SHELTERING')
+        && !shouldKeepResting(previousCreature)
+        ? chooseRainShelter(previousCreature, movementContext, trees)
+        : undefined;
+
+      if (shelter) {
+        const sheltered = updateRainShelter(previousCreature, shelter, movementContext,
+          world, time, fieldLimit, delta);
+        const updated = sheltered.state === 'SHELTERING'
+          ? sheltered
+          : updateStaminaAfterActivity(previousCreature, sheltered, time, delta);
+        if (updated.state === 'RESTING') delete updated.rainShelter;
+        return [...updatedCreatures, updated];
+      }
+
+      let creature = previousCreature;
+      if (previousCreature.rainShelter) {
+        creature = { ...previousCreature, state: 'WANDERING' };
+        delete creature.rainShelter;
+      }
       const needsFood = shouldCreatureSeekFood(creature);
       const restArea = needsWater || needsFood ? undefined : getRestAreaForReturn(creature, restAreas);
-      const shouldRest =
+      const isRestingOnWayToWater = creature.targetWaterSourceId !== null && shouldKeepResting(creature);
+      const shouldRest = isRestingOnWayToWater || (
         creature.thirst < SEEK_WATER_THIRST
-        && (shouldForceRest(creature) || shouldKeepResting(creature) || (restArea && isInRestArea(creature, restArea)));
+        && (shouldForceRest(creature) || shouldKeepResting(creature) || (restArea && isInRestArea(creature, restArea)))
+      );
       let updatedCreature = shouldRest
         ? recoverRestingCreature(creature, time, delta)
         : creature;
@@ -168,6 +194,7 @@ export const stepWorld = (
       ...world,
       time,
       weather,
+      trees,
       restAreas,
       creatures: livingCreatures,
       populationTotals,

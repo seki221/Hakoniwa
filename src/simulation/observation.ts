@@ -15,6 +15,8 @@ export const BEHAVIOR_LABELS: Record<CreatureBehaviorState, string> = {
   EATING: '食事',
   RETURNING_TO_REST_AREA: '巣に戻る',
   RESTING: '休息',
+  HEADING_TO_SHELTER: '雨宿り先へ移動',
+  SHELTERING: '木の下で雨宿り',
 };
 
 export const DEATH_CAUSE_LABELS: Record<CreatureDeathCause, string> = {
@@ -123,10 +125,12 @@ export function countKnownDrinkableWaterSources(creature: CreatureState, world: 
 }
 
 export function describeCreatureBehavior(creature: CreatureState): string {
+  if (creature.state === 'HEADING_TO_SHELTER') return '近くの木の下にある空き場所へ向かっています。';
+  if (creature.state === 'SHELTERING') return '木の下に留まり、雨がやむか水が必要になるまで休みます。';
   if (creature.state === 'RETURNING_TO_REST_AREA') return '疲れてきたため、近くの巣へ戻っています。';
   if (creature.state === 'RESTING') {
-    if (creature.thirst >= SEEK_WATER_THIRST) {
-      return '水を必要としていますが、疲労処理で休息に切り替わっています。目標が解除される現行挙動です。';
+    if (creature.targetWaterSourceId) {
+      return '水場へ向かう途中で疲労休息中。回復したら水場の状態を確認し、飲めるなら同じ水場へ向かいます。';
     }
     return shouldForceRest(creature) || shouldKeepResting(creature)
       ? '疲労による休息。スタミナが回復終了の基準に達するまで待機します。'

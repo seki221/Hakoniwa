@@ -112,6 +112,8 @@ world.weather = { ...world.weather, condition: 'SNOW', temperature: -2, precipit
 world.creatures[0].knownWaterSources = [{ sourceId: world.waterSources[0].id, learnedBy: 'SHARED' }];
 world.creatures[0].familiarWaterSourceId = world.waterSources[0].id;
 world.creatures[0].mealTimeRemaining = 0.5;
+world.creatures[1].rainShelter = { treeId: world.trees[0].id, slot: 2 };
+world.creatures[1].state = 'HEADING_TO_SHELTER';
 world.time.tick = 10;
 await saveWorld(7, world);
 await saveWorld(7, world);
@@ -130,6 +132,9 @@ assert.deepEqual(loaded.world.populationTotals, world.populationTotals, 'birth a
 assert.equal(loaded.world.creatures[0].reproductionTimer, world.creatures[0].reproductionTimer, 'reproduction countdown survives a reload');
 assert.equal(loaded.world.creatures[0].age, world.creatures[0].age);
 assert.equal(loaded.world.fieldLimit, world.fieldLimit, 'new worlds retain their field bounds');
+assert.deepEqual(loaded.world.trees, world.trees, 'trees survive save and reload');
+assert.deepEqual(loaded.world.creatures[1].rainShelter, world.creatures[1].rainShelter);
+assert.equal(loaded.world.creatures[1].state, 'HEADING_TO_SHELTER');
 assert.deepEqual(loaded.world.restAreas, world.restAreas, 'rest areas survive save and reload');
 assert.deepEqual(loaded.world.creatures[0].knownWaterSources, world.creatures[0].knownWaterSources);
 assert.equal(loaded.world.creatures[0].familiarWaterSourceId, world.creatures[0].familiarWaterSourceId);
@@ -138,13 +143,16 @@ assert.equal(typeof loaded.world.creatures[0].position.distanceTo, 'function', '
 const legacySnapshot = snapshots.find((snapshot) => snapshot.tick === 17).state;
 delete legacySnapshot.fieldLimit;
 delete legacySnapshot.restAreas;
+delete legacySnapshot.trees;
 delete legacySnapshot.populationTotals;
 legacySnapshot.time = { ...legacySnapshot.time, day: 4, elapsedSeconds: 4 * 24 * 60 / legacySnapshot.time.speed };
 for (const creature of legacySnapshot.creatures) {
   delete creature.knownWaterSources;
   delete creature.familiarWaterSourceId;
   delete creature.mealTimeRemaining;
+  delete creature.rainShelter;
 }
+legacySnapshot.creatures[1].state = 'WANDERING';
 const legacy = await loadOrCreateWorld({ id: 'test-user' }, () => { throw Error('must not reinitialize'); });
 assert.equal(legacy.world.fieldLimit, undefined, 'old snapshots load without field bounds');
 assert.equal(legacy.world.restAreas, undefined, 'old snapshots load without rest areas');

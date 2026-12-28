@@ -7,6 +7,8 @@ import {
   BEHAVIOR_LABELS, countKnownDrinkableWaterSources, describeCreatureBehavior, type InspectionSelection, type WorldObserver,
 } from '../simulation/observation';
 import { getCreatureLifeStage, getCreatureScale } from '../simulation/systems/lifeCycle';
+import { getShelterPosition } from '../simulation/systems/rainShelter';
+import { getXZDistance } from '../simulation/systems/space';
 import { isInRestArea } from '../simulation/systems/restAreas';
 import { EventList } from './ObservationHud';
 
@@ -39,6 +41,10 @@ export const CreatureInspectorPanel = memo(function CreatureInspectorPanel({
   if (!record) return null;
   const c = record.creature;
   const home = snapshot.world.restAreas?.find(({ id }) => id === c.homeid);
+  const tree = snapshot.world.trees?.find(({ id }) => id === c.rainShelter?.treeId);
+  const shelterDistance = tree && c.rainShelter
+    ? getXZDistance(c.position, getShelterPosition(tree, c.rainShelter.slot))
+    : undefined;
   const knownWaterSources = c.knownWaterSources ?? [];
   const relatedEvents = snapshot.events.filter((event) =>
     event.subject.key === selection.key || event.parentKeys.includes(selection.key));
@@ -65,6 +71,7 @@ export const CreatureInspectorPanel = memo(function CreatureInspectorPanel({
         <dl className="creature-properties">
           <dt>水場の目標</dt><dd>{c.targetWaterSourceId ?? 'なし'}</dd>
           <dt>食料の目標</dt><dd>{c.targetFoodId ?? 'なし'}</dd>
+          {tree && <><dt>雨宿り先</dt><dd>{tree.id} · 残り {shelterDistance?.toFixed(2)} 単位</dd></>}
           <dt>移動速度</dt><dd>{c.velocity.length().toFixed(2)} 単位/実秒</dd>
           <dt>休息開始 / 終了</dt><dd>{(c.staminaProfile.maxStamina * c.staminaProfile.forcedRestRatio).toFixed(1)} / {(c.staminaProfile.maxStamina * c.staminaProfile.restedRatio).toFixed(1)}</dd>
           <dt>年齢 / 寿命</dt><dd>{c.age.toFixed(0)} / {c.lifeExpectancy.toFixed(0)} 実秒</dd>

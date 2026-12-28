@@ -4,6 +4,7 @@ import WaterSourceLayer from '../components/WaterSourceLayer';
 import { AnimatedSky } from '../simulation/AnimatedSky';
 import type { WorldState } from '../types/world';
 import PlantFoodLayer from '../components/PlantFoodLayer';
+import TreeLayer from '../components/TreeLayer';
 import RestAreaLayer from '../components/RestAreaLayer';
 import PrecipitationLayer from '../components/PrecipitationLayer';
 
@@ -17,7 +18,8 @@ export default function SimulationScene({ world, onCreatureHover, onCreatureSele
   return (
     <>
       <AnimatedSky time={world.time} weather={world.weather} />
-      <PrecipitationLayer weather={world.weather} />
+      <PrecipitationLayer weather={world.weather} trees={world.trees} waterBasins={world.waterBasins} />
+      {world.trees && <TreeLayer trees={world.trees} waterBasins={world.waterBasins} />}
       <GrassLayer grassBlades={world.grassBlades} />
       <PlantFoodLayer plantFoods={world.plantFoods} />
       {world.restAreas && <RestAreaLayer areas={world.restAreas} waterBasins={world.waterBasins} />}

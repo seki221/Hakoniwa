@@ -55,8 +55,9 @@ export const recoverRestingCreature = (
     ...creature,
     stamina,
     velocity: new THREE.Vector3(0, 0, 0),
-    state: stamina >= getRestedStamina(creature) ? 'WANDERING' : 'RESTING',
-    targetWaterSourceId: null,
+    state: stamina < getRestedStamina(creature)
+      ? 'RESTING'
+      : creature.targetWaterSourceId ? 'HEADING_TO_WATER' : 'WANDERING',
     targetFoodId: null,
   };
 };
@@ -97,7 +98,6 @@ export const updateStaminaAfterActivity = (
       stamina,
       velocity: new THREE.Vector3(0, 0, 0),
       state: 'RESTING',
-      targetWaterSourceId: null,
       targetFoodId: null,
     };
   }

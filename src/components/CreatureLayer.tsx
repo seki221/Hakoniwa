@@ -9,7 +9,7 @@ type CreatureLayerProps = {
 };
 
 const getCreatureColor = (creature: CreatureState): string => {
-  if (creature.state === 'RESTING') {
+  if (creature.state === 'RESTING' || creature.state === 'SHELTERING') {
     return '#7c8794';
     // やや灰色い青紫系
   }

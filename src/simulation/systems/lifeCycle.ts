@@ -73,6 +73,7 @@ const createOffspring = (
     velocity: new THREE.Vector3(),
     wanderDirection: createInitialWanderDirection(),
     wanderTimer: createInitialWanderTimer(),
+    rainShelter: undefined,
     targetWaterSourceId: null,
     knownWaterSources: [],
     familiarWaterSourceId: null,
