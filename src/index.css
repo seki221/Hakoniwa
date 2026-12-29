@@ -327,3 +327,4 @@ body {
 .observation-comparison { width: 100%; font-size: 11px; text-align: left; border-collapse: collapse; }
 .observation-comparison td, .observation-comparison th { padding: 3px 2px; }
 .observation-comparison tbody tr { border-top: 1px solid #ffffff20; }
+.observation-comparison caption { text-align: left; margin-top: 6px; font-weight: 600; }

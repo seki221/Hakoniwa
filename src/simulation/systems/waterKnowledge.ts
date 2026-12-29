@@ -1,4 +1,4 @@
-import { ADULT_AGE, type CreatureState, type KnownWaterSource } from '../../types/creature';
+import { getMaturityAge, type CreatureState, type KnownWaterSource } from '../../types/creature';
 import {
   getWaterBasinBySource,
   isDrinkableWaterSource,
@@ -45,7 +45,7 @@ export const updateWaterKnowledge = (
     const reported = new Map<string, KnownWaterSource>();
 
     for (const [otherIndex, other] of creatures.entries()) {
-      const parent = creature.age < ADULT_AGE && creature.parentIds.includes(other.id);
+      const parent = creature.age < getMaturityAge(creature) && creature.parentIds.includes(other.id);
       if (otherIndex === index || (!parent && other.affiliation !== creature.affiliation)
         || getXZDistance(creature.position, other.position) > WATER_SHARING_DISTANCE) continue;
 

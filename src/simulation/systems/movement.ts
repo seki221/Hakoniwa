@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { ADULT_AGE, type CreatureState } from '../../types/creature';
+import { getMaturityAge, type CreatureState } from '../../types/creature';
 import type { GroundResource } from '../../types/world';
 import type { Tree } from '../../types/vegetation';
 import {
@@ -240,7 +240,7 @@ const updateCreatureMovement = (
   delta: number,
   config: MovementConfig,
 ): CreatureState => {
-  const growth = Math.min(1, creature.age / ADULT_AGE);
+  const growth = Math.min(1, creature.age / getMaturityAge(creature));
   const speedMultiplier = (config.speedMultiplier ?? getThirstSpeedMultiplier(creature)) * (0.72 + growth * 0.28);
   const range = Math.max(ROUTE_LOOKAHEAD, delta * Math.max(BASE_WANDER_SPEED * speedMultiplier, creature.velocity.length()));
   const obstacles = getMovementObstacles(creature, creatures, waterBasins, waterSources, config, range);

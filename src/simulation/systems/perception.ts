@@ -1,4 +1,4 @@
-import { ADULT_AGE, type CreatureState, type Traits } from '../../types/creature';
+import { getMaturityAge, type CreatureState, type Traits } from '../../types/creature';
 import type { PlantFood, Tree } from '../../types/vegetation';
 import { getXZDistance } from './space';
 
@@ -24,7 +24,7 @@ export function inheritedTraits(parent: CreatureState, partner: CreatureState): 
 }
 
 export function nearbyParent(child: CreatureState, creatures: CreatureState[]) {
-  if (child.age >= ADULT_AGE || !child.parentIds.length) return undefined;
+  if (child.age >= getMaturityAge(child) || !child.parentIds.length) return undefined;
   return creatures.find((other) => child.parentIds.includes(other.id)
     && other.id !== child.avoidTarget?.id
     && getXZDistance(child.position, other.position) <= SIGHT_DISTANCE);

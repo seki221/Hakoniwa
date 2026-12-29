@@ -4,6 +4,7 @@ import type { WorldState } from '../../types/world';
 import { getDeterministicUnitValue, sampleEnvironmentAt } from './environment';
 import { TREE_CANOPY_RADIUS } from './rainShelter';
 import { getXZDistance, LEGACY_FIELD_LIMIT } from './space';
+import { inheritRate } from './inheritance';
 
 const UPDATE_MINUTES = 30;
 const TREE_LIFESPAN_MINUTES = 4_320;
@@ -11,6 +12,7 @@ const FRUIT_RIPENING_MINUTES = 120;
 const FRUIT_DECAY_MINUTES = 180;
 const SEED_LIFESPAN_MINUTES = 720;
 const FRUIT_COST = 0.65;
+const SEED_RESERVES = 0.55;
 export const MAX_ECOLOGY_TREES = 24;
 export const MAX_GERMINATION_SITES = 120;
 
@@ -19,16 +21,21 @@ export function plantTime(world: Pick<WorldState, 'time'>) {
 }
 
 export function seedAt(
-  id: string, { parentId, generation, parentX, parentZ }: FruitLineage,
+  id: string, lineage: FruitLineage,
   { x, z }: { x: number; z: number }, now: number, route: SeedRoute,
 ): PlantSeed {
-  return { id, x, z, parentId, generation, parentX, parentZ, route, expiresAt: now + SEED_LIFESPAN_MINUTES };
+  const { parentId, generation, parentX, parentZ, growthRate, seedReserves } = lineage;
+  return { id, x, z, parentId, generation, parentX, parentZ, growthRate, seedReserves, route,
+    expiresAt: now + SEED_LIFESPAN_MINUTES };
 }
 
 export function createFounderTrees(sites: Tree[]): Tree[] {
   return sites.filter((_, index) => index % 2 === 0).map((tree, index) => ({
     ...tree,
-    life: { growth: 1, reserves: 0.75, age: index * 840, generation: 0 },
+    life: {
+      growth: 1, reserves: 0.75, age: index * 840, generation: 0,
+      growthRate: 1 + (getDeterministicUnitValue(tree.x, tree.z, 19) - 0.5) * 0.4,
+    },
   }));
 }
 
@@ -76,12 +83,14 @@ export function updatePlantEcology(world: WorldState) {
     const { moisture } = sample(tree.x, tree.z);
     const water = moistureAt(moisture);
     const age = tree.life.age + UPDATE_MINUTES;
-    let reserves = Math.min(2, tree.life.reserves + light * water * 0.52 - 0.022);
+    const growthRate = tree.life.growthRate ?? 1;
+    const maintenance = 0.022 + (growthRate - 1) * 0.06;
+    let reserves = Math.min(2, tree.life.reserves + light * water * 0.52 - maintenance);
     if (reserves <= 0 || age >= TREE_LIFESPAN_MINUTES) {
       deaths++;
       continue;
     }
-    const growthGain = Math.max(0, Math.min(1 - tree.life.growth, light * water * 0.22, reserves - 0.2));
+    const growthGain = Math.max(0, Math.min(1 - tree.life.growth, light * water * 0.22 * growthRate, reserves - 0.2));
     const growth = tree.life.growth + growthGain;
     reserves -= growthGain;
     if (growth === 1 && light > 0 && reserves >= 1.15 && !attachedParents.has(tree.id)) {
@@ -99,6 +108,8 @@ export function updatePlantEcology(world: WorldState) {
         isAvailable: false, regrowsAt: 0,
         fruit: {
           parentId: tree.id, generation: tree.life.generation + 1, parentX: tree.x, parentZ: tree.z,
+          growthRate: inheritRate(growthRate, getDeterministicUnitValue(tree.x, tree.z, roll + 2)),
+          seedReserves: SEED_RESERVES,
           dropsAt, decaysAt: dropsAt + FRUIT_DECAY_MINUTES,
         },
       });
@@ -121,7 +132,8 @@ export function updatePlantEcology(world: WorldState) {
     }
     trees.push({
       id: `tree_descendant_${nextId++}`, x: seed.x, z: seed.z,
-      life: { growth: 0.14, reserves: 0.55, age: 0, generation: seed.generation, parentId: seed.parentId },
+      life: { growth: 0.14, reserves: seed.seedReserves ?? SEED_RESERVES, age: 0,
+        generation: seed.generation, growthRate: seed.growthRate ?? 1, parentId: seed.parentId },
     });
     newSites.push({
       id: seed.id, x: seed.x, z: seed.z, route: seed.route,

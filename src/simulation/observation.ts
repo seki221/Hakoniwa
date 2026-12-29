@@ -1,3 +1,4 @@
+import { createGenerationObserver, type GenerationRow } from './generationObservation';
 import type { CreatureBehaviorState, CreatureState } from '../types/creature';
 import type { WorldState } from '../types/world';
 import type { WorldTime } from '../types/WorldTime';
@@ -165,6 +166,7 @@ export type ObservationEvent = {
 export type ObservationSnapshot = {
   world: WorldState;
   plantControl?: PlantEcology;
+  generations?: { plants: GenerationRow[]; creatures: GenerationRow[] };
   creatures: ObservedCreature[];
   events: ObservationEvent[];
 };
@@ -185,8 +187,10 @@ export function createWorldObserver(initialWorld: WorldState) {
   });
   initialWorld.creatures.forEach((creature) => active.set(creature.id, observe(creature, initialWorld)));
   let lastPublishedAt = initialWorld.time.elapsedSeconds;
+  const trackGenerations = initialWorld.plantEcology ? createGenerationObserver(initialWorld) : undefined;
   let snapshot: ObservationSnapshot = {
     world: initialWorld, plantControl: initialWorld.plantEcology, creatures: [...active.values()], events,
+    generations: trackGenerations?.(initialWorld),
   };
 
   return {
@@ -230,7 +234,11 @@ export function createWorldObserver(initialWorld: WorldState) {
       // Status text needs a few updates per second, rather than a DOM render per frame.
       if (!additions.length && world.time.elapsedSeconds - lastPublishedAt < 0.25) return;
       lastPublishedAt = world.time.elapsedSeconds;
-      snapshot = { world, plantControl, creatures: [...active.values()], events };
+      snapshot = {
+        world, plantControl, creatures: [...active.values()], events,
+        generations: trackGenerations?.(world, additions.filter(({ kind }) => kind === 'BIRTH')
+          .map(({ subject }) => subject.creature)),
+      };
       listeners.forEach((listener) => listener());
     },
   };

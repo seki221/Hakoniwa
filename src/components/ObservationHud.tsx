@@ -4,6 +4,7 @@ import type { RestArea } from '../types/restArea';
 import { ConnectionOverlay, type ConnectionStatus } from './ConnectionOverlay';
 import RainRestComparison from './RainRestComparison';
 import ForagingComparison from './ForagingComparison';
+import GenerationComparison from './GenerationComparison';
 import PlantComparison from './PlantComparison';
 import {
   BEHAVIOR_LABELS, DEATH_CAUSE_LABELS, formatWorldTime, getRestAppearance, type ObservationEvent, type WorldObserver,
@@ -58,7 +59,7 @@ type ObservationHudProps = {
 export default function ObservationHud({ observer, status, errorMessage, onSelect }: ObservationHudProps) {
   const [isOpen, setIsOpen] = useState(true);
   const contentId = useId();
-  const { world, creatures, events, plantControl } = useSyncExternalStore(observer.subscribe, observer.getSnapshot);
+  const { world, creatures, events, plantControl, generations } = useSyncExternalStore(observer.subscribe, observer.getSnapshot);
   const { births = 0, deaths = 0, startedDay = world.time.day } = world.populationTotals ?? {};
   const ecology = world.plantEcology;
   const plants = world.trees ?? [];
@@ -115,6 +116,7 @@ export default function ObservationHud({ observer, status, errorMessage, onSelec
       </p>}
       {ecology && <ForagingComparison creatures={creatures} onSelect={onSelect} />}
       {ecology && <RainRestComparison creatures={creatures} onSelect={onSelect} />}
+      {generations && <GenerationComparison {...generations} trees={plants} />}
       {ecology && plantControl && <PlantComparison world={world} control={plantControl} />}
       <details className="observation-disclosure">
         <summary>個体一覧 <span>{creatures.length}</span></summary>

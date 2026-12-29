@@ -3,6 +3,7 @@ import type { ResourceKind } from './restArea';
 import type { FruitLineage, PlantFood } from './vegetation';
 
 export const ADULT_AGE = 720;
+export const getMaturityAge = ({ metabolism }: { metabolism?: number }) => ADULT_AGE / (metabolism ?? 1);
 export type Traits = { curiosity: number; caution: number; sociability: number };
 export type NavigationState = { targetId: string; bestDistance: number; stalledSeconds: number };
 
@@ -87,6 +88,7 @@ export type CreatureState = {
   hp: number;
   stamina: number;
   staminaProfile: CreatureStaminaProfile;
+  metabolism?: number;
   thirst: number;
   hunger: number;
   affiliation: CreatureFaction;

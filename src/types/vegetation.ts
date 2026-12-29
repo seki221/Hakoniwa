@@ -25,7 +25,14 @@ export type PlantFood = {
   fruit?: FruitLineage & { dropsAt: number; decaysAt: number; carried?: true };
 };
 
-export type FruitLineage = { parentId: string; generation: number; parentX: number; parentZ: number };
+export type FruitLineage = {
+  parentId: string;
+  generation: number;
+  parentX: number;
+  parentZ: number;
+  growthRate?: number;
+  seedReserves?: number;
+};
 export type SeedRoute = 'FALLEN' | 'CARRIED' | 'EATEN';
 export type PlantSeed = FruitLineage & { id: string; x: number; z: number; expiresAt: number; route: SeedRoute };
 export type GerminationSite = Pick<PlantSeed, 'id' | 'x' | 'z' | 'route'> & { distanceFromParent: number };
@@ -34,7 +41,7 @@ export type Tree = {
   id: string;
   x: number;
   z: number;
-  life?: { growth: number; reserves: number; age: number; generation: number; parentId?: string };
+  life?: { growth: number; reserves: number; age: number; generation: number; growthRate?: number; parentId?: string };
 };
 
 export type PlantEcology = {

@@ -121,7 +121,9 @@ function createWorld(experiment: boolean): WorldState {
   const trees = experiment ? createFounderTrees(sites) : sites;
   const resources = experiment ? [] : createResources(fieldLimit, trees, waterBasins, restAreas);
   const founders = createCreatures(waterBasins, waterSources, fieldLimit, trees, resources);
-  const creatures = experiment ? founders : assignRestAreas(founders, restAreas);
+  const creatures = experiment
+    ? founders.map((creature, index) => ({ ...creature, metabolism: 0.85 + (index * 7 % 11) * 0.03 }))
+    : assignRestAreas(founders, restAreas);
   const grassBlades = createInitialGrassBlades(waterBasins, fieldLimit);
   const plantFoods = experiment ? [] : createInitialPlantFoods(grassBlades);
 

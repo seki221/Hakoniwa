@@ -180,7 +180,7 @@ export const stepWorld = (
 
   next.waterSources = updateWaterSources(world.waterSources, world.waterBasins, creatures, time, weather, delta);
   const { creatures: living, deaths, births } = updateCreatureLifeCycles(
-    creatures, world.waterBasins, next.waterSources, fieldLimit, delta,
+    creatures, world.waterBasins, next.waterSources, fieldLimit, delta, experiment,
   );
   next.creatures = living;
   if (experiment) {

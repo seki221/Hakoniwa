@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { inheritedTraits } from './perception';
-import { ADULT_AGE, type CreatureState } from '../../types/creature';
+import { inheritRate } from './inheritance';
+import { getMaturityAge, type CreatureState } from '../../types/creature';
 import { createInitialStaminaProfile } from './fatigue';
 import { createInitialWanderDirection, createInitialWanderTimer } from './movement';
 import { getCreatureHeightAtPosition } from './space';
@@ -15,6 +16,7 @@ export type CreatureDeath = {
 
 const OLD_AGE_RATIO = 0.75;
 const OFFSPRING_DISTANCE = 2.2;
+export const BIRTH_ENERGY = { minimum: 65, mother: 28, father: 16 } as const;
 
 export const REPRODUCTION_PROFILE = {
   maxCreatures: 60,
@@ -27,14 +29,14 @@ export const REPRODUCTION_PROFILE = {
 } as const;
 
 export const getCreatureLifeStage = (creature: CreatureState): CreatureLifeStage => {
-  if (creature.age < ADULT_AGE) return 'CHILD';
+  if (creature.age < getMaturityAge(creature)) return 'CHILD';
   if (creature.age >= creature.lifeExpectancy * OLD_AGE_RATIO) return 'OLD';
   return 'ADULT';
 };
 
 export const getCreatureScale = (creature: CreatureState): number => {
   if (getCreatureLifeStage(creature) === 'CHILD') {
-    return 0.45 + 0.55 * (creature.age / ADULT_AGE);
+    return 0.45 + 0.55 * (creature.age / getMaturityAge(creature));
   }
 
   return getCreatureLifeStage(creature) === 'OLD' ? 0.88 : 1;
@@ -51,6 +53,7 @@ const createOffspring = (
   waterBasins: WaterBasin[],
   waterSources: WaterSource[],
   fieldLimit: number,
+  experimental: boolean,
 ): CreatureState => {
   const angle = Math.random() * Math.PI * 2;
   const distance = OFFSPRING_DISTANCE + Math.random() * OFFSPRING_DISTANCE;
@@ -87,7 +90,10 @@ const createOffspring = (
     stamina: staminaProfile.maxStamina,
     staminaProfile,
     thirst: 0,
-    hunger: 100,
+    hunger: experimental ? BIRTH_ENERGY.mother + BIRTH_ENERGY.father : 100,
+    ...(experimental && {
+      metabolism: inheritRate(((parent.metabolism ?? 1) + (partner.metabolism ?? 1)) / 2, Math.random()),
+    }),
     state: 'WANDERING',
     age: 0,
     lifeExpectancy: 4_320 + Math.random() * 2_880,
@@ -154,6 +160,7 @@ export const updateCreatureLifeCycles = (
   waterSources: WaterSource[],
   fieldLimit: number,
   delta: number,
+  experimental = false,
 ): { creatures: CreatureState[]; deaths: CreatureDeath[]; births: number } => {
   const livingCreatures: CreatureState[] = [];
   const deaths: CreatureDeath[] = [];
@@ -186,7 +193,8 @@ export const updateCreatureLifeCycles = (
   let serial = 0;
   while (usedIds.has(`creature_${serial}`)) serial += 1;
   const offspring: CreatureState[] = [];
-  const updatedCreatures = pairedCreatures.map((creature) => {
+  const byId = new Map(pairedCreatures.map((creature) => [creature.id, creature]));
+  for (const creature of pairedCreatures) {
     if (
       offspring.length >= availableSlots
       || creature.sex !== 'FEMALE'
@@ -194,23 +202,20 @@ export const updateCreatureLifeCycles = (
       || creature.reproductionTimer > 0
       || !creature.partnerId
     ) {
-      return creature;
+      continue;
     }
 
-    const partner = pairedCreatures.find(
-      (candidate) => candidate.id === creature.partnerId,
-    );
+    const partner = byId.get(creature.partnerId);
     const canAttemptBirth = partner
       && getCreatureLifeStage(partner) === 'ADULT'
       && partner.position.distanceTo(creature.position)
         <= REPRODUCTION_PROFILE.birthProximity;
 
-    if (!canAttemptBirth) return creature;
+    if (!canAttemptBirth) continue;
+    if (experimental && Math.min(creature.hunger, partner.hunger) < BIRTH_ENERGY.minimum) continue;
 
-    const reproductionTimer = nextReproductionTimer();
-    if (Math.random() >= REPRODUCTION_PROFILE.birthChancePerAttempt) {
-      return { ...creature, reproductionTimer };
-    }
+    creature.reproductionTimer = nextReproductionTimer();
+    if (Math.random() >= REPRODUCTION_PROFILE.birthChancePerAttempt) continue;
 
     offspring.push(createOffspring(
       creature,
@@ -219,13 +224,17 @@ export const updateCreatureLifeCycles = (
       waterBasins,
       waterSources,
       fieldLimit,
+      experimental,
     ));
     usedIds.add(`creature_${serial}`);
     do {
       serial += 1;
     } while (usedIds.has(`creature_${serial}`));
-    return { ...creature, reproductionTimer };
-  });
+    if (experimental) {
+      creature.hunger -= BIRTH_ENERGY.mother;
+      partner.hunger -= BIRTH_ENERGY.father;
+    }
+  }
 
-  return { creatures: [...updatedCreatures, ...offspring], deaths, births: offspring.length };
+  return { creatures: [...pairedCreatures, ...offspring], deaths, births: offspring.length };
 };

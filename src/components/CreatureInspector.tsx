@@ -2,7 +2,8 @@ import { memo, useMemo, useSyncExternalStore } from 'react';
 import { Html, Line } from '@react-three/drei';
 import { Vector3 } from 'three';
 import type { CalculatePosition } from '@react-three/drei/web/Html';
-import type { CreatureState } from '../types/creature';
+import { getMaturityAge, type CreatureState } from '../types/creature';
+import { BIRTH_ENERGY } from '../simulation/systems/lifeCycle';
 import {
   countKnownDrinkableWaterSources, describeCreatureBehavior, formatRainPlace, formatWorldTime, getShelterUsage, RESOURCE_LABELS,
   type InspectionSelection, type ObservedCreature, type WorldObserver,
@@ -138,6 +139,11 @@ export const CreatureInspectorPanel = memo(function CreatureInspectorPanel({
           {c.avoidTarget && <><dt>一時的に避ける目標</dt><dd>{c.avoidTarget.id} · あと{Math.ceil(c.avoidTarget.remaining)}秒</dd></>}
           <dt>移動速度</dt><dd>{c.velocity.length().toFixed(2)} 単位/実秒</dd>
           <dt>休息開始 / 終了</dt><dd>{(c.staminaProfile.maxStamina * c.staminaProfile.forcedRestRatio).toFixed(1)} / {(c.staminaProfile.maxStamina * c.staminaProfile.restedRatio).toFixed(1)}</dd>
+          {c.metabolism !== undefined && <>
+            <dt>代謝率</dt><dd>{Math.round(c.metabolism * 100)}%</dd>
+            <dt>成体になる年齢</dt><dd>{getMaturityAge(c).toFixed(0)} 実秒</dd>
+            <dt>繁殖に必要な蓄え</dt><dd>両親の満腹度 {BIRTH_ENERGY.minimum} 以上</dd>
+          </>}
           <dt>年齢 / 寿命</dt><dd>{c.age.toFixed(0)} / {c.lifeExpectancy.toFixed(0)} 実秒</dd>
         </dl>
         <details className="observation-disclosure"><summary>性格と記憶</summary>
