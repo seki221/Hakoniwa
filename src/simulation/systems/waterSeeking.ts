@@ -4,6 +4,7 @@ import type { WaterBasin, WaterSource } from '../../types/waterSource';
 import type { DrinkableWaterTarget } from './waterKnowledge';
 import { DEHYDRATED_THIRST } from './thirst';
 import {
+  type MovementContext,
   createInitialWanderDirection,
   createInitialWanderTimer,
   updateCreatureMovingTowardPosition,
@@ -15,6 +16,10 @@ import {
 } from './space';
 
 export const SEEK_WATER_THIRST = 15;
+export function waterThreshold(creature: CreatureState): number {
+  return SEEK_WATER_THIRST - 3 * (creature.traits?.caution ?? 0);
+}
+
 export const DRINK_RATE = 10;
 const FULLY_REHYDRATED_THIRST = 0;
 const FAMILIAR_WATER_EXTRA_DISTANCE = 4;
@@ -29,6 +34,7 @@ const getTargetWaterSource = (
   let familiarDistance = Infinity;
   const isDehydrated = creature.thirst >= DEHYDRATED_THIRST;
   for (const target of targets) {
+    if (creature.avoidTarget?.id === target.source.id) continue;
     if (!creature.knownWaterSources?.some(({ sourceId }) => sourceId === target.source.id)) continue;
     if (target.source.id === creature.targetWaterSourceId) {
       return target;
@@ -80,6 +86,7 @@ const getWaterApproachPosition = (
 const setWandering = (creature: CreatureState): CreatureState => ({
   ...creature,
   state: 'WANDERING',
+  navigation: undefined,
   targetWaterSourceId: null,
   targetFoodId: null,
   wanderDirection: createInitialWanderDirection(),
@@ -110,6 +117,7 @@ const drinkFromWaterSource = (
     thirst,
     velocity: new THREE.Vector3(0, 0, 0),
     state: 'DRINKING',
+    navigation: undefined,
     targetWaterSourceId: waterSource.id,
   };
 };
@@ -122,13 +130,14 @@ const headToWaterSource = (
   waterTarget: DrinkableWaterTarget,
   fieldLimit: number,
   delta: number,
+  context?: MovementContext,
 ): CreatureState => {
   if (isAtWaterSource(creature, waterTarget.basin)) {
     return drinkFromWaterSource(creature, waterTarget.source, delta);
   }
 
   const approachPosition = getWaterApproachPosition(creature, waterTarget.basin);
-  const movedCreature = updateCreatureMovingTowardPosition(
+  return updateCreatureMovingTowardPosition(
     {
       ...creature,
       state: 'HEADING_TO_WATER',
@@ -142,15 +151,11 @@ const headToWaterSource = (
     fieldLimit,
     delta,
     {
+      context,
+      targetId: waterTarget.source.id,
       ignoredObstacleIds: [waterTarget.source.id],
     },
   );
-
-  return {
-    ...movedCreature,
-    state: 'HEADING_TO_WATER',
-    targetWaterSourceId: waterTarget.source.id,
-  };
 };
 
 export const updateCreatureWaterBehavior = (
@@ -161,6 +166,7 @@ export const updateCreatureWaterBehavior = (
   drinkableWaterTargets: DrinkableWaterTarget[],
   fieldLimit: number,
   delta: number,
+  context?: MovementContext,
 ): CreatureState => {
   if (!shouldCreatureSeekWater(creature)) {
     return updateWanderingCreature(
@@ -173,6 +179,7 @@ export const updateCreatureWaterBehavior = (
       waterSources,
       fieldLimit,
       delta,
+      context,
     );
   }
 
@@ -186,19 +193,14 @@ export const updateCreatureWaterBehavior = (
       waterSources,
       fieldLimit,
       delta,
+      context,
     );
   }
 
-  if (creature.state === 'DRINKING') {
-    return isAtWaterSource(creature, waterTarget.basin)
-      ? drinkFromWaterSource(creature, waterTarget.source, delta)
-      : headToWaterSource(creature, creatures, waterBasins, waterSources, waterTarget, fieldLimit, delta);
-  }
-
-  return headToWaterSource(creature, creatures, waterBasins, waterSources, waterTarget, fieldLimit, delta);
+  return headToWaterSource(creature, creatures, waterBasins, waterSources, waterTarget, fieldLimit, delta, context);
 };
 
 export const shouldCreatureSeekWater = (creature: CreatureState): boolean =>
   creature.state === 'HEADING_TO_WATER'
   || creature.state === 'DRINKING'
-  || creature.thirst >= SEEK_WATER_THIRST;
+  || creature.thirst >= waterThreshold(creature);

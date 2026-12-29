@@ -1,14 +1,18 @@
 import * as THREE from 'three';
-import type { CreatureState } from '../../types/creature';
+import { ADULT_AGE, type CreatureState } from '../../types/creature';
+import type { GroundResource } from '../../types/world';
+import type { Tree } from '../../types/vegetation';
 import {
   getWaterBasinBySource,
   isActiveWaterSource,
   type WaterBasin,
   type WaterSource,
 } from '../../types/waterSource';
-import { isTooClose } from './spawning';
+import { isPathBlocked, ROUTE_LOOKAHEAD, steerTowardTarget, trackProgress, type MovementObstacle } from './navigation';
+import { SIGHT_DISTANCE } from './perception';
 import { DEHYDRATED_THIRST } from './thirst';
 import {
+  CREATURE_RADIUS,
   getCreatureHeightAtPosition,
   getWaterBasinInteractionDistance,
   getXZDistance,
@@ -52,18 +56,20 @@ const PAUSE_CHANCE = 0.35;
 // 休止時に速度を落とす強さ
 const PAUSE_BRAKING = 4;
 
-type MovementObstacle = {
-  id: string;
-  position: THREE.Vector3;
-  minDistance: number;
+export type MovementContext = {
+  trees: Tree[];
+  resources: GroundResource[];
 };
 
 type MovementOptions = {
+  context?: MovementContext;
+  targetId?: string;
   ignoredObstacleIds?: string[];
   speedMultiplier?: number;
 };
 
 type MovementConfig = MovementOptions & {
+  targetDistance?: number;
   nextWanderDirection: THREE.Vector3;
   nextWanderTimer: number;
 };
@@ -96,75 +102,40 @@ const getMovementObstacles = (
   creatures: CreatureState[],
   waterBasins: WaterBasin[],
   waterSources: WaterSource[],
-  ignoredObstacleIds: Set<string>,
-): MovementObstacle[] => [
-  ...creatures
-    .filter((otherCreature) =>
-      otherCreature.id !== creature.id && !ignoredObstacleIds.has(otherCreature.id))
-    .map((otherCreature) => ({
-      id: otherCreature.id,
-      position: otherCreature.position,
-      minDistance: CREATURE_MIN_SPACING,
-    })),
-  ...waterSources.reduce<MovementObstacle[]>((obstacles, waterSource) => {
-    if (ignoredObstacleIds.has(waterSource.id) || !isActiveWaterSource(waterSource)) {
-      return obstacles;
+  options: MovementOptions,
+  range: number,
+): MovementObstacle[] => {
+  const obstacles: MovementObstacle[] = [];
+  const include = (position: MovementObstacle['position'], minDistance: number) => {
+    if (getXZDistance(creature.position, position) <= minDistance + range) {
+      obstacles.push({ position, minDistance });
     }
-
-    const waterBasin = getWaterBasinBySource(waterSource, waterBasins);
-
-    if (!waterBasin) {
-      return obstacles;
+  };
+  for (const other of creatures) {
+    if (other.id !== creature.id && !options.ignoredObstacleIds?.includes(other.id)) {
+      include(other.position, CREATURE_MIN_SPACING);
     }
-
-    return [
-      ...obstacles,
-      {
-        id: waterSource.id,
-        position: waterBasin.position,
-        minDistance: getWaterBasinInteractionDistance(waterBasin),
-      },
-    ];
-  }, []),
-];
-
-const getMinimumClearanceRatio = (
-  position: THREE.Vector3,
-  obstacles: MovementObstacle[],
-): number =>
-  obstacles.reduce((minimumRatio, obstacle) => {
-    const distance = getXZDistance(position, obstacle.position);
-    const ratio = distance / obstacle.minDistance;
-
-    return Math.min(minimumRatio, ratio);
-  }, Number.POSITIVE_INFINITY);
-
-const isMovingCloserToBlockedArea = (
-  currentPosition: THREE.Vector3,
-  nextPosition: THREE.Vector3,
-  obstacles: MovementObstacle[],
-): boolean => {
-  const currentClearance = getMinimumClearanceRatio(currentPosition, obstacles);
-  const nextClearance = getMinimumClearanceRatio(nextPosition, obstacles);
-
-  return nextClearance < 1 && nextClearance < currentClearance;
+  }
+  for (const source of waterSources) {
+    if (options.ignoredObstacleIds?.includes(source.id) || !isActiveWaterSource(source)) continue;
+    const basin = getWaterBasinBySource(source, waterBasins);
+    if (basin) include(basin.position, getWaterBasinInteractionDistance(basin));
+  }
+  if (options.context) {
+    for (const tree of options.context.trees) include(tree, CREATURE_RADIUS + 0.25);
+    for (const resource of options.context.resources) {
+      if (resource.kind === 'STONE') include(resource, CREATURE_RADIUS + 0.5);
+    }
+  }
+  return obstacles;
 };
-
-const isPositionBlocked = (
-  position: THREE.Vector3,
-  obstacles: MovementObstacle[],
-): boolean =>
-  obstacles.some((obstacle) =>
-    isTooClose(position, obstacle.position, obstacle.minDistance),
-  );
 
 const getObjectAvoidanceVector = (
   position: THREE.Vector3,
   obstacles: MovementObstacle[],
 ): THREE.Vector3 =>
   obstacles.reduce((avoidanceVector, obstacle) => {
-    const offset = position.clone().sub(obstacle.position);
-    offset.y = 0;
+    const offset = new THREE.Vector3(position.x - obstacle.position.x, 0, position.z - obstacle.position.z);
 
     const distance = offset.length();
     const avoidanceDistance = obstacle.minDistance + AVOIDANCE_LOOKAHEAD;
@@ -267,22 +238,13 @@ const updateCreatureMovement = (
   delta: number,
   config: MovementConfig,
 ): CreatureState => {
-  // 脱水による速度調整
-  const speedMultiplier = config.speedMultiplier ?? getThirstSpeedMultiplier(creature);
-  const ignoredObstacleIds = new Set(config.ignoredObstacleIds ?? []);
-  const obstacles = getMovementObstacles(
-    creature,
-    creatures,
-    waterBasins,
-    waterSources,
-    ignoredObstacleIds,
-  );
-  const steeredDirection = getSteeredDirection(
-    creature.position,
-    desiredDirection,
-    obstacles,
-    fieldLimit,
-  );
+  const growth = Math.min(1, creature.age / ADULT_AGE);
+  const speedMultiplier = (config.speedMultiplier ?? getThirstSpeedMultiplier(creature)) * (0.72 + growth * 0.28);
+  const range = Math.max(ROUTE_LOOKAHEAD, delta * Math.max(BASE_WANDER_SPEED * speedMultiplier, creature.velocity.length()));
+  const obstacles = getMovementObstacles(creature, creatures, waterBasins, waterSources, config, range);
+  const steeredDirection = config.targetDistance === undefined
+    ? getSteeredDirection(creature.position, desiredDirection, obstacles, fieldLimit)
+    : steerTowardTarget(creature, desiredDirection, config.targetDistance, obstacles, fieldLimit);
   // 目標速度。いきなりこの速度にせず、下のlerpで現在速度から徐々に近づける。
   const desiredVelocity = steeredDirection
     .clone()
@@ -295,19 +257,10 @@ const updateCreatureMovement = (
   const hitFieldEdge = !nextPosition.equals(rawNextPosition);
   nextPosition.y = getCreatureHeightAtPosition(nextPosition, waterBasins, waterSources);
   // 衝突判定
-  const isBlocked = isMovingCloserToBlockedArea(
-    creature.position,
-    nextPosition,
-    obstacles,
-  );
-
-  if (isBlocked) {
-    const escapeDirection = getEscapeDirection(
-      creature.position,
-      obstacles,
-      steeredDirection,
-      fieldLimit,
-    );
+  if (isPathBlocked(creature.position, nextPosition, obstacles)) {
+    const escapeDirection = config.targetDistance === undefined
+      ? getEscapeDirection(creature.position, obstacles, steeredDirection, fieldLimit)
+      : steeredDirection;
     const escapeVelocity = escapeDirection
       .clone()
       .multiplyScalar(BASE_WANDER_SPEED * speedMultiplier * BLOCKED_ESCAPE_SPEED_MULTIPLIER);
@@ -316,11 +269,7 @@ const updateCreatureMovement = (
       fieldLimit,
     );
     escapePosition.y = getCreatureHeightAtPosition(escapePosition, waterBasins, waterSources);
-    const currentClearance = getMinimumClearanceRatio(creature.position, obstacles);
-    const escapeClearance = getMinimumClearanceRatio(escapePosition, obstacles);
-    const canEscape =
-      !isPositionBlocked(escapePosition, obstacles)
-      || escapeClearance >= currentClearance;
+    const canEscape = !isPathBlocked(creature.position, escapePosition, obstacles);
 
     return {
       ...creature,
@@ -365,6 +314,8 @@ const updatePausedCreature = (
   fieldLimit: number,
   delta: number,
   nextWanderTimer: number,
+  creatures: CreatureState[],
+  context?: MovementContext,
 ): CreatureState => {
   const brakingAmount = 1 - Math.exp(-PAUSE_BRAKING * delta);
   const velocity = creature.velocity.clone().lerp(createZeroDirection(), brakingAmount);
@@ -372,6 +323,11 @@ const updatePausedCreature = (
     creature.position.clone().add(velocity.clone().multiplyScalar(delta)),
     fieldLimit,
   );
+  const obstacles = getMovementObstacles(creature, creatures, waterBasins, waterSources, { context }, velocity.length() * delta);
+  if (isPathBlocked(creature.position, position, obstacles)) {
+    position.copy(creature.position);
+    velocity.set(0, 0, 0);
+  }
   position.y = getCreatureHeightAtPosition(position, waterBasins, waterSources);
 
   return {
@@ -383,7 +339,26 @@ const updatePausedCreature = (
   };
 };
 
-// 更新処理
+function chooseWanderDirection(creature: CreatureState, neighbors: CreatureState[]) {
+  const direction = createRandomDirection();
+  if (!creature.traits) return direction;
+  const { curiosity, sociability } = creature.traits;
+  direction.addScaledVector(creature.wanderDirection, curiosity * 0.8);
+  const center = new THREE.Vector3();
+  let count = 0;
+  for (const other of neighbors) {
+    if (other.id === creature.id || getXZDistance(other.position, creature.position) > SIGHT_DISTANCE) continue;
+    center.add(other.position);
+    count++;
+  }
+  if (count > 0) {
+    center.divideScalar(count).sub(creature.position);
+    center.y = 0;
+    if (center.length() > 3) direction.addScaledVector(center.normalize(), sociability * 1.4);
+  }
+  return direction.normalize();
+}
+
 export const updateWanderingCreature = (
   creature: CreatureState,
   creatures: CreatureState[],
@@ -391,12 +366,14 @@ export const updateWanderingCreature = (
   waterSources: WaterSource[],
   fieldLimit: number,
   delta: number,
+  context?: MovementContext,
 ): CreatureState => {
+  if (creature.navigation) creature = { ...creature, navigation: undefined };
   const wasPaused = isPausedDirection(creature.wanderDirection);
   const shouldChooseNextAction = creature.wanderTimer <= 0;
 
   if (shouldChooseNextAction && !wasPaused && Math.random() < PAUSE_CHANCE) {
-    return updatePausedCreature(creature, waterBasins, waterSources, fieldLimit, delta, createPauseTimer());
+    return updatePausedCreature(creature, waterBasins, waterSources, fieldLimit, delta, createPauseTimer(), creatures, context);
   }
 
   if (wasPaused && !shouldChooseNextAction) {
@@ -407,14 +384,16 @@ export const updateWanderingCreature = (
       fieldLimit,
       delta,
       creature.wanderTimer - delta,
+      creatures,
+      context,
     );
   }
 
   const wanderDirection = shouldChooseNextAction
-    ? createRandomDirection()
+    ? chooseWanderDirection(creature, creatures)
     : creature.wanderDirection;
   const wanderTimer = shouldChooseNextAction
-    ? createWalkTimer()
+    ? createWalkTimer() * (1 + (creature.traits?.curiosity ?? 0) * 0.6)
     : creature.wanderTimer - delta;
 
   return updateCreatureMovement(
@@ -426,6 +405,7 @@ export const updateWanderingCreature = (
     fieldLimit,
     delta,
     {
+      context,
       nextWanderDirection: wanderDirection,
       nextWanderTimer: wanderTimer,
     },
@@ -452,7 +432,8 @@ export const updateCreatureMovingTowardPosition = (
     };
   }
 
-  return updateCreatureMovement(
+  const targetDistance = desiredDirection.length();
+  const moved = updateCreatureMovement(
     creature,
     desiredDirection.normalize(),
     creatures,
@@ -462,8 +443,10 @@ export const updateCreatureMovingTowardPosition = (
     delta,
     {
       ...options,
+      targetDistance,
       nextWanderDirection: creature.wanderDirection,
       nextWanderTimer: creature.wanderTimer,
     },
   );
+  return options.targetId ? trackProgress(moved, options.targetId, targetPosition, delta) : moved;
 };
