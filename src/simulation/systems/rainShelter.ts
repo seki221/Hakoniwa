@@ -1,12 +1,20 @@
 import { Vector3 } from 'three';
 import type { CreatureState } from '../../types/creature';
+import type { RestArea } from '../../types/restArea';
 import type { Tree } from '../../types/vegetation';
 import type { WorldTime } from '../../types/WorldTime';
 import type { WorldState } from '../../types/world';
 import type { WaterBasin } from '../../types/waterSource';
 import { getWaterBasinInteractionDistance, getXZDistance } from './space';
 import { recoverRestingCreature } from './fatigue';
-import { updateCreatureMovingTowardPosition } from './movement';
+import { updateCreatureMovingTowardPosition, type MovementContext } from './movement';
+
+export const ROOF_HEIGHT = 2.5;
+
+export function getShelters(trees: Tree[], areas: RestArea[]): Tree[] {
+  const roofs = areas.flatMap((area) => area.roof ? [{ ...area.roof, id: 'roof_' + area.id }] : []);
+  return roofs.length ? [...trees, ...roofs] : trees;
+}
 
 export const TREE_CANOPY_RADIUS = 2;
 export const TREE_CROWN_HEIGHT = 3.15;
@@ -49,6 +57,7 @@ export function chooseRainShelter(creature: CreatureState, neighbors: CreatureSt
   let nearest;
   let nearestDistance = SHELTER_SEARCH_DISTANCE;
   for (const tree of trees) {
+    if (tree.id === creature.avoidTarget?.id) continue;
     for (let slot = 0; slot < SHELTER_CAPACITY; slot++) {
       const position = getShelterPosition(tree, slot);
       const status = getShelterSlotStatus(tree, slot, position, neighbors);
@@ -76,6 +85,7 @@ export function updateRainShelter(
   time: WorldTime,
   fieldLimit: number,
   delta: number,
+  context: MovementContext,
 ): CreatureState {
   const { position, treeId, slot } = shelter;
   const arriving = getXZDistance(creature.position, position) <= ARRIVAL_DISTANCE;
@@ -91,5 +101,6 @@ export function updateRainShelter(
     ? { ...recoverRestingCreature(heading, time, delta), state: 'SHELTERING' }
     : updateCreatureMovingTowardPosition(
       heading, position, neighbors, world.waterBasins, world.waterSources, fieldLimit, delta,
+      { context, targetId: treeId },
     );
 }
