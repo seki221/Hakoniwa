@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import type { CreatureState } from '../../types/creature';
+import { inheritedTraits } from './perception';
+import { ADULT_AGE, type CreatureState } from '../../types/creature';
 import { createInitialStaminaProfile } from './fatigue';
 import { createInitialWanderDirection, createInitialWanderTimer } from './movement';
 import { getCreatureHeightAtPosition } from './space';
@@ -12,7 +13,6 @@ export type CreatureDeath = {
   causes: CreatureDeathCause[];
 };
 
-const ADULT_AGE = 720;
 const OLD_AGE_RATIO = 0.75;
 const OFFSPRING_DISTANCE = 2.2;
 
@@ -66,7 +66,12 @@ const createOffspring = (
   const id = `creature_${serial}`;
 
   return {
-    ...parent,
+    type: 'CREATURE',
+    affiliation: parent.affiliation,
+    homeid: parent.homeid,
+    settlementid: parent.settlementid,
+    traits: inheritedTraits(parent, partner),
+    hp: 100,
     id,
     name: id,
     position,
@@ -86,7 +91,7 @@ const createOffspring = (
     state: 'WANDERING',
     age: 0,
     lifeExpectancy: 4_320 + Math.random() * 2_880,
-    generation: parent.generation + 1,
+    generation: Math.max(parent.generation, partner.generation) + 1,
     parentIds: [parent.id, partner.id],
     sex: Math.random() < 0.5 ? 'FEMALE' : 'MALE',
     partnerId: null,
@@ -177,7 +182,7 @@ export const updateCreatureLifeCycles = (
   const availableSlots = REPRODUCTION_PROFILE.maxCreatures - pairedCreatures.length;
   if (availableSlots <= 0) return { creatures: pairedCreatures, deaths, births: 0 };
 
-  const usedIds = new Set(creatures.map((creature) => creature.id));
+  const usedIds = new Set(creatures.flatMap((creature) => [creature.id, ...creature.parentIds]));
   let serial = 0;
   while (usedIds.has(`creature_${serial}`)) serial += 1;
   const offspring: CreatureState[] = [];

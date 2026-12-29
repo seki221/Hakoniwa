@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import type { CreatureStaminaProfile, CreatureState } from '../../types/creature';
+import { ADULT_AGE, type CreatureStaminaProfile, type CreatureState } from '../../types/creature';
 import type { WorldTime } from '../../types/WorldTime';
 import { getDaylightAmount } from './sky';
 
@@ -89,7 +89,8 @@ export const updateStaminaAfterActivity = (
 
   const distance = before.position.distanceTo(after.position);
   const speed = delta > 0 ? distance / delta : 0;
-  const staminaCost = distance * daytimeDistanceCost + speed * daytimeSpeedCost * delta;
+  const growthCost = 1 + 0.5 * Math.max(0, 1 - after.age / ADULT_AGE);
+  const staminaCost = growthCost * (distance * daytimeDistanceCost + speed * daytimeSpeedCost * delta);
   const stamina = Math.max(0, after.stamina - staminaCost);
 
   if (stamina <= getForcedRestStamina(after)) {
