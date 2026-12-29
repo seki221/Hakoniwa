@@ -1,4 +1,9 @@
 import * as THREE from 'three';
+import type { ResourceKind } from './restArea';
+
+export const ADULT_AGE = 720;
+export type Traits = { curiosity: number; caution: number; sociability: number };
+export type NavigationState = { targetId: string; bestDistance: number; stalledSeconds: number };
 
 export type CreatureFaction = 'GREEN' | 'RED' | 'BLUE';
 export type CreatureSex = 'FEMALE' | 'MALE';
@@ -11,6 +16,11 @@ export type CreatureBehaviorState =
   | 'RETURNING_TO_REST_AREA'
   | 'HEADING_TO_SHELTER'
   | 'SHELTERING'
+  | 'FOLLOWING_PARENT'
+  | 'GATHERING'
+  | 'HAULING'
+  | 'BUILDING'
+  | 'MOVING_HOME'
   | 'RESTING';
 
 export type CreatureStaminaProfile = {
@@ -34,6 +44,18 @@ export type CreatureState = {
   /*集落情報 */
   settlementid: string;
   homeid: string;
+  traits?: Traits;
+  knownTreeIds?: string[];
+  knownFoodIds?: string[];
+  knownHomeIds?: string[];
+  lastMoveAge?: number;
+  homeRestSeconds?: number;
+  movingToHomeId?: string;
+  cargo?: ResourceKind;
+  targetResourceId?: string;
+  followingParentId?: string;
+  navigation?: NavigationState;
+  avoidTarget?: { id: string; remaining: number };
   position: THREE.Vector3;
   velocity: THREE.Vector3;
   wanderDirection: THREE.Vector3;
