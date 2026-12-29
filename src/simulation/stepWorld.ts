@@ -1,34 +1,99 @@
-import { chooseRainShelter, createTrees, updateRainShelter } from './systems/rainShelter';
+import { ADULT_AGE, type CreatureState } from '../types/creature';
 import type { WorldState } from '../types/world';
-import {
-  recoverRestingCreature,
-  shouldForceRest,
-  shouldKeepResting,
-  updateStaminaAfterActivity,
-} from './systems/fatigue';
+import { recoverRestingCreature, shouldForceRest, shouldKeepResting, updateStaminaAfterActivity } from './systems/fatigue';
+import { shouldCreatureSeekFood, startMeal, updateCreatureFoodBehavior } from './systems/foodSeeking';
+import { consumeGrassBlade, updateGrassRegrowth } from './systems/grassLifecycle';
+import { spendMovementEnergy, updateHunger, URGENT_HUNGER } from './systems/hunger';
+import { updateCreatureLifeCycles, type CreatureDeath } from './systems/lifeCycle';
+import { updateCreatureMovingTowardPosition, updateWanderingCreature } from './systems/movement';
+import { initialTraits, learnSurroundings, nearbyParent } from './systems/perception';
+import { consumePlantFood, updatePlantFoodRegrowth } from './systems/plantFoodLifecycle';
+import { chooseRainShelter, createTrees, getShelters, updateRainShelter } from './systems/rainShelter';
+import { assignRestAreas, createRestAreas, getRestAreaForReturn, getRestAreaTarget, isInRestArea } from './systems/restAreas';
+import { createResources, updateHomeKnowledge, updateSettlement } from './systems/settlement';
+import { updateSoilMoisture } from './systems/soil';
+import { getXZDistance, LEGACY_FIELD_LIMIT } from './systems/space';
 import { updateThirst } from './systems/thirst';
-import { LEGACY_FIELD_LIMIT } from './systems/space';
 import { updateWorldTime } from './systems/time';
 import { updateWeather } from './systems/Weather';
-import { SEEK_WATER_THIRST, updateCreatureWaterBehavior } from './systems/waterSeeking';
+import { getDrinkableWaterTargets, updateWaterKnowledge, type DrinkableWaterTarget } from './systems/waterKnowledge';
+import { shouldCreatureSeekWater, updateCreatureWaterBehavior, waterThreshold } from './systems/waterSeeking';
 import { updateWaterSources } from './systems/waterSourceLifecycle';
-import { getDrinkableWaterTargets, updateWaterKnowledge } from './systems/waterKnowledge';
-import { updateCreatureLifeCycles, type CreatureDeath } from './systems/lifeCycle';
-import { updateHunger } from './systems/hunger';
-import { updateCreatureMovingTowardPosition } from './systems/movement';
-import {
-  assignRestAreas, createRestAreas, getRestAreaForReturn, getRestAreaTarget, isInRestArea,
-} from './systems/restAreas';
-import {
-  shouldCreatureSeekFood,
-  updateCreatureFoodBehavior,
-} from './systems/foodSeeking';
-import { shouldCreatureSeekWater } from './systems/waterSeeking';
-import { consumeGrassBlade, updateGrassRegrowth } from './systems/grassLifecycle';
-import {
-  consumePlantFood,
-  updatePlantFoodRegrowth,
-} from './systems/plantFoodLifecycle';
+
+type StepState = WorldState & Required<Pick<WorldState, 'trees' | 'resources' | 'restAreas' | 'growthSeconds'>>;
+
+function seekFood(creature: CreatureState, neighbors: CreatureState[], world: StepState, delta: number) {
+  const { waterBasins, waterSources, grassBlades, plantFoods, growthSeconds } = world;
+  if (creature.state !== 'EATING') {
+    if (creature.cargo === 'FOOD') return startMeal({ ...creature, cargo: undefined }, 55);
+    const home = world.restAreas.find((area) => area.id === creature.homeid);
+    if (home?.stock && home.stock.FOOD > 0 && isInRestArea(creature, home)) {
+      const stock = { ...home.stock, FOOD: home.stock.FOOD - 1 };
+      world.restAreas = world.restAreas.map((area) => area === home ? { ...area, stock } : area);
+      return startMeal(creature, 55);
+    }
+  }
+  const result = updateCreatureFoodBehavior(creature, neighbors, grassBlades, plantFoods,
+    waterBasins, waterSources, world.fieldLimit ?? LEGACY_FIELD_LIMIT, delta, world);
+  const consumed = result.consumedFood;
+  if (consumed?.kind === 'GRASS') {
+    world.grassBlades = grassBlades.map((blade) =>
+      blade.id === consumed.id ? consumeGrassBlade(blade, growthSeconds, waterBasins) : blade);
+  } else if (consumed?.kind === 'PLANT_FOOD') {
+    world.plantFoods = plantFoods.map((plant) =>
+      plant.id === consumed.id ? consumePlantFood(plant, growthSeconds, waterBasins) : plant);
+  }
+  return result.creature;
+}
+
+function act(
+  previous: CreatureState, neighbors: CreatureState[], world: StepState,
+  water: DrinkableWaterTarget[], delta: number,
+): CreatureState {
+  const { time, weather, trees, restAreas, waterBasins, waterSources } = world;
+  const limit = world.fieldLimit ?? LEGACY_FIELD_LIMIT;
+  const needsWater = shouldCreatureSeekWater(previous);
+  const needsFood = shouldCreatureSeekFood(previous);
+  const home = needsWater || needsFood ? undefined : getRestAreaForReturn(previous, restAreas);
+  const resting = shouldKeepResting(previous);
+  const creature = { ...previous, followingParentId: undefined, targetResourceId: undefined };
+  if (weather.condition === 'RAIN' && !needsWater && creature.hunger > URGENT_HUNGER
+    && creature.state !== 'EATING' && !resting && (!shouldForceRest(creature) || creature.state === 'SHELTERING')) {
+    const shelter = chooseRainShelter(creature, neighbors, getShelters(trees, restAreas));
+    if (shelter) return updateRainShelter(creature, shelter, neighbors, world, time, limit, delta, world);
+  }
+  if (creature.rainShelter) {
+    creature.rainShelter = undefined;
+    creature.state = 'WANDERING';
+  }
+  if ((resting && creature.targetWaterSourceId) || (creature.thirst < waterThreshold(creature)
+    && (shouldForceRest(creature) || resting || (home && isInRestArea(creature, home))))) {
+    return recoverRestingCreature(creature, time, delta);
+  }
+  if (needsWater) {
+    return updateCreatureWaterBehavior(creature, neighbors, waterBasins, waterSources, water, limit, delta, world);
+  }
+  if (needsFood) return seekFood(creature, neighbors, world, delta);
+  if (home) {
+    return updateCreatureMovingTowardPosition(
+      { ...creature, state: 'RETURNING_TO_REST_AREA' }, getRestAreaTarget(home),
+      neighbors, waterBasins, waterSources, limit, delta, { context: world, targetId: home.id },
+    );
+  }
+
+  const parent = nearbyParent(creature, neighbors);
+  if (parent && getXZDistance(creature.position, parent.position) > 2.4) {
+    return updateCreatureMovingTowardPosition(
+      { ...creature, state: 'FOLLOWING_PARENT', followingParentId: parent.id },
+      parent.position, neighbors, waterBasins, waterSources, limit, delta, { context: world, targetId: parent.id },
+    );
+  }
+  if (creature.age >= ADULT_AGE) {
+    const work = updateSettlement({ ...creature, targetResourceId: previous.targetResourceId }, world, neighbors, delta);
+    if (work) return work;
+  }
+  return updateWanderingCreature({ ...creature, state: 'WANDERING' }, neighbors, waterBasins, waterSources, limit, delta, world);
+}
 
 export const stepWorld = (
   world: WorldState,
@@ -37,171 +102,54 @@ export const stepWorld = (
   const fieldLimit = world.fieldLimit ?? LEGACY_FIELD_LIMIT;
   const trees = world.trees ?? createTrees(fieldLimit, world.waterBasins);
   const restAreas = world.restAreas ?? createRestAreas(fieldLimit, world.waterBasins);
-  const housedCreatures = world.restAreas ? world.creatures : assignRestAreas(world.creatures, restAreas);
+  const resources = world.resources ?? createResources(fieldLimit, trees, world.waterBasins, restAreas);
+  const housed = world.restAreas ? world.creatures : assignRestAreas(world.creatures, restAreas);
   const time = updateWorldTime(world.time, delta);
-  const weather = updateWeather(world.weather, delta * time.speed);
-  const elapsedGameMinutes = delta * time.speed;
-  const drinkableWaterTargets = getDrinkableWaterTargets(world.waterBasins, world.waterSources);
-  const shouldUpdateWaterKnowledge = world.time.tick === 0
-    || Math.floor(time.elapsedSeconds) > Math.floor(world.time.elapsedSeconds)
-    || housedCreatures.some((creature) => creature.knownWaterSources === undefined);
-  const informedCreatures = shouldUpdateWaterKnowledge
-    ? updateWaterKnowledge(housedCreatures, drinkableWaterTargets)
-    : housedCreatures;
-  const needyCreatures = informedCreatures.map((creature) =>
-    updateHunger(
-      updateThirst(creature, elapsedGameMinutes),
-      elapsedGameMinutes,
-    ));
-  let grassBlades = updateGrassRegrowth(world.grassBlades, time.elapsedSeconds);
-  let plantFoods = updatePlantFoodRegrowth(world.plantFoods, time.elapsedSeconds);
+  const minutes = delta * time.speed;
+  const weather = updateWeather(world.weather, minutes);
+  const soilMoisture = updateSoilMoisture(world.soilMoisture ?? 0.5, weather, minutes);
+  const growthSeconds = (world.growthSeconds ?? world.time.elapsedSeconds) + delta * (0.5 + soilMoisture);
+  const water = getDrinkableWaterTargets(world.waterBasins, world.waterSources);
+  const observe = world.time.tick === 0 || Math.floor(time.elapsedSeconds) > Math.floor(world.time.elapsedSeconds)
+    || housed.some((c) => !c.knownWaterSources || !c.knownTreeIds || !c.knownFoodIds);
+  const informed = observe ? updateWaterKnowledge(housed, water) : housed;
+  const plantFoods = updatePlantFoodRegrowth(world.plantFoods, growthSeconds);
+  const creatures = informed.map((current) => {
+    const aware = observe ? learnSurroundings(current, informed, trees, plantFoods) : current;
+    const creature = updateHunger(updateThirst(updateHomeKnowledge(aware, restAreas, delta), minutes), minutes);
+    creature.traits ??= initialTraits(creature.id);
+    const avoid = creature.avoidTarget;
+    if (avoid) creature.avoidTarget = avoid.remaining > delta ? { ...avoid, remaining: avoid.remaining - delta } : undefined;
+    return creature;
+  });
 
-  const creatures = needyCreatures.reduce<WorldState['creatures']>(
-    (updatedCreatures, previousCreature, index) => {
-      const movementContext = [
-        ...updatedCreatures,
-        ...needyCreatures.slice(index + 1),
-      ];
+  // Each individual sees earlier pickups, reservations and deliveries in this step.
+  const next: StepState = {
+    ...world, trees, restAreas, resources, time, weather, soilMoisture, growthSeconds,
+    plantFoods, grassBlades: updateGrassRegrowth(world.grassBlades, growthSeconds), creatures,
+  };
+  for (const [index, before] of creatures.entries()) {
+    const neighbors = creatures.filter((other) => other !== before);
+    const action = act(before, neighbors, next, water, delta);
+    const after = action.state === 'RESTING' || action.state === 'SHELTERING'
+      ? action
+      : updateStaminaAfterActivity(before, action, time, delta);
+    if (after.state === 'RESTING') {
+      after.rainShelter = undefined;
+      after.followingParentId = undefined;
+      after.targetResourceId = undefined;
+    }
+    creatures[index] = spendMovementEnergy(before, after);
+  }
 
-      const needsWater = shouldCreatureSeekWater(previousCreature);
-      const shelter = weather.condition === 'RAIN' && !needsWater
-        && previousCreature.state !== 'EATING'
-        && (!shouldForceRest(previousCreature) || previousCreature.state === 'SHELTERING')
-        && !shouldKeepResting(previousCreature)
-        ? chooseRainShelter(previousCreature, movementContext, trees)
-        : undefined;
-
-      if (shelter) {
-        const sheltered = updateRainShelter(previousCreature, shelter, movementContext,
-          world, time, fieldLimit, delta);
-        const updated = sheltered.state === 'SHELTERING'
-          ? sheltered
-          : updateStaminaAfterActivity(previousCreature, sheltered, time, delta);
-        if (updated.state === 'RESTING') delete updated.rainShelter;
-        return [...updatedCreatures, updated];
-      }
-
-      let creature = previousCreature;
-      if (previousCreature.rainShelter) {
-        creature = { ...previousCreature, state: 'WANDERING' };
-        delete creature.rainShelter;
-      }
-      const needsFood = shouldCreatureSeekFood(creature);
-      const restArea = needsWater || needsFood ? undefined : getRestAreaForReturn(creature, restAreas);
-      const isRestingOnWayToWater = creature.targetWaterSourceId !== null && shouldKeepResting(creature);
-      const shouldRest = isRestingOnWayToWater || (
-        creature.thirst < SEEK_WATER_THIRST
-        && (shouldForceRest(creature) || shouldKeepResting(creature) || (restArea && isInRestArea(creature, restArea)))
-      );
-      let updatedCreature = shouldRest
-        ? recoverRestingCreature(creature, time, delta)
-        : creature;
-
-      if (!shouldRest) {
-        if (needsWater) {
-          updatedCreature = updateCreatureWaterBehavior(
-            creature,
-            movementContext,
-            world.waterBasins,
-            world.waterSources,
-            drinkableWaterTargets,
-            fieldLimit,
-            delta,
-          );
-        } else if (needsFood) {
-          const foodResult = updateCreatureFoodBehavior(
-            creature,
-            movementContext,
-            grassBlades,
-            plantFoods,
-            world.waterBasins,
-            world.waterSources,
-            fieldLimit,
-            delta,
-          );
-          updatedCreature = foodResult.creature;
-
-          if (foodResult.consumedFood?.kind === 'GRASS') {
-            grassBlades = grassBlades.map((grassBlade) =>
-              grassBlade.id === foodResult.consumedFood?.id
-                ? consumeGrassBlade(grassBlade, time.elapsedSeconds)
-                : grassBlade);
-          }
-
-          if (foodResult.consumedFood?.kind === 'PLANT_FOOD') {
-            plantFoods = plantFoods.map((plantFood) =>
-              plantFood.id === foodResult.consumedFood?.id
-                ? consumePlantFood(plantFood, time.elapsedSeconds)
-                : plantFood);
-          }
-        } else if (restArea) {
-          updatedCreature = updateCreatureMovingTowardPosition(
-            { ...creature, state: 'RETURNING_TO_REST_AREA' },
-            getRestAreaTarget(restArea),
-            movementContext,
-            world.waterBasins,
-            world.waterSources,
-            fieldLimit,
-            delta,
-          );
-        } else {
-          updatedCreature = updateCreatureWaterBehavior(
-            creature.state === 'RETURNING_TO_REST_AREA' ? { ...creature, state: 'WANDERING' } : creature,
-            movementContext,
-            world.waterBasins,
-            world.waterSources,
-            drinkableWaterTargets,
-            fieldLimit,
-            delta,
-          );
-        }
-
-        updatedCreature = updateStaminaAfterActivity(
-          creature,
-          updatedCreature,
-          time,
-          delta,
-        );
-      }
-
-      return [...updatedCreatures, updatedCreature];
-    },
-    [],
+  next.waterSources = updateWaterSources(world.waterSources, world.waterBasins, creatures, time, weather, delta);
+  const { creatures: living, deaths, births } = updateCreatureLifeCycles(
+    creatures, world.waterBasins, next.waterSources, fieldLimit, delta,
   );
-
-  const waterSources = updateWaterSources(
-    world.waterSources,
-    world.waterBasins,
-    creatures,
-    time,
-    weather,
-    delta,
-  );
-  const { creatures: livingCreatures, deaths, births } = updateCreatureLifeCycles(
-    creatures,
-    world.waterBasins,
-    waterSources,
-    fieldLimit,
-    delta,
-  );
+  next.creatures = living;
   const totals = world.populationTotals ?? { births: 0, deaths: 0, startedDay: world.time.day };
-  const populationTotals = births || deaths.length
+  next.populationTotals = births || deaths.length
     ? { ...totals, births: totals.births + births, deaths: totals.deaths + deaths.length }
     : totals;
-
-  return {
-    world: {
-      ...world,
-      time,
-      weather,
-      trees,
-      restAreas,
-      creatures: livingCreatures,
-      populationTotals,
-      grassBlades,
-      plantFoods,
-      waterSources,
-    },
-    deaths,
-  };
+  return { world: next, deaths };
 };

@@ -35,11 +35,11 @@ try {
   const tree = { id: 'tree_0', x: 0, z: 0 };
   const Vector = initial.creatures[0].position.constructor;
   const fixture = {
-    ...initial, trees: [tree], restAreas: [], waterBasins: [], waterSources: [], grassBlades: [], plantFoods: [],
+    ...initial, trees: [tree], resources: [], restAreas: [], waterBasins: [], waterSources: [], grassBlades: [], plantFoods: [],
     time: { ...initial.time, speed: 1 },
     weather: { ...initial.weather, condition: 'RAIN', precipitation: 0.8 },
     creatures: [{
-      ...initial.creatures[0], position: new Vector(6, 0.6, 0), velocity: new Vector(),
+      ...initial.creatures[0], age: 800, position: new Vector(6, 0.6, 0), velocity: new Vector(),
       wanderDirection: new Vector(0, 0, 1), wanderTimer: 100, thirst: 0, hunger: 100,
     }],
   };

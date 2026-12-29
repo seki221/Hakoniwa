@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import type { CreatureState } from '../types/creature';
 import type { WaterBasin, WaterSource } from '../types/waterSource';
-import type { WorldState } from '../types/world';
+import type { Tree } from '../types/vegetation';
+import type { GroundResource, WorldState } from '../types/world';
 import {
   createInitialWanderDirection,
   createInitialWanderTimer,
@@ -22,6 +23,9 @@ import { createInitialPlantFoods } from './systems/plantFoodSpawning';
 import { createTrees } from './systems/rainShelter';
 import { assignRestAreas, createRestAreas } from './systems/restAreas';
 
+import { createResources } from './systems/settlement';
+import { initialTraits } from './systems/perception';
+
 const MIN_SPACING = 2.5;
 const MAX_ATTEMPTS = 100;
 const CREATURES_PER_GROUP = 5;
@@ -32,6 +36,8 @@ const createCreatures = (
   waterBasins: WaterBasin[],
   waterSources: WaterSource[],
   fieldLimit: number,
+  trees: Tree[],
+  resources: GroundResource[],
 ): CreatureState[] => {
   const creatures: CreatureState[] = [];
   const occupiedAreas: SpawnObstacle[] = waterBasins.map((waterBasin) => ({
@@ -39,6 +45,9 @@ const createCreatures = (
     minDistance: getWaterBasinInteractionDistance(waterBasin),
   }));
 
+  for (const obstacle of [...trees, ...resources.filter(({ kind }) => kind === 'STONE')]) {
+    occupiedAreas.push({ position: new THREE.Vector3(obstacle.x, 0, obstacle.z), minDistance: 1.2 });
+  }
   const quadrantCenters = getQuadrantCenters(fieldLimit / 2);
   const groupCenters = quadrantCenters.map(({ x, z }) => ({
     x: x + (Math.random() * 2 - 1) * GROUP_POSITION_VARIATION,
@@ -81,7 +90,8 @@ const createCreatures = (
       hp: 100,
       stamina: staminaProfile.maxStamina,
       staminaProfile,
-      hunger: 100,
+      hunger: 68 + (i * 17 % 33),
+      traits: initialTraits(`creature_${i}`),
       thirst: 0,
       affiliation: 'GREEN',
       state: 'WANDERING',
@@ -106,14 +116,18 @@ export const createInitialWorld = (): WorldState => {
   const fieldLimit = INITIAL_FIELD_LIMIT;
   const { waterBasins, waterSources } = createInitialWaterBodies(fieldLimit);
   const restAreas = createRestAreas(fieldLimit, waterBasins);
-  const creatures = assignRestAreas(createCreatures(waterBasins, waterSources, fieldLimit), restAreas);
+  const trees = createTrees(fieldLimit, waterBasins);
+  const resources = createResources(fieldLimit, trees, waterBasins, restAreas);
+  const creatures = assignRestAreas(createCreatures(waterBasins, waterSources, fieldLimit, trees, resources), restAreas);
   const grassBlades = createInitialGrassBlades(waterBasins, fieldLimit);
   const plantFoods = createInitialPlantFoods(grassBlades);
 
   return {
     fieldLimit,
     populationTotals: { births: 0, deaths: 0, startedDay: 0 },
-    trees: createTrees(fieldLimit, waterBasins),
+    trees,
+    resources,
+    soilMoisture: 0.5,
     restAreas,
     creatures,
     grassBlades,
