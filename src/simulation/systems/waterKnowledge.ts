@@ -1,4 +1,4 @@
-import type { CreatureState, KnownWaterSource } from '../../types/creature';
+import { ADULT_AGE, type CreatureState, type KnownWaterSource } from '../../types/creature';
 import {
   getWaterBasinBySource,
   isDrinkableWaterSource,
@@ -45,7 +45,8 @@ export const updateWaterKnowledge = (
     const reported = new Map<string, KnownWaterSource>();
 
     for (const [otherIndex, other] of creatures.entries()) {
-      if (otherIndex === index || other.affiliation !== creature.affiliation
+      const parent = creature.age < ADULT_AGE && creature.parentIds.includes(other.id);
+      if (otherIndex === index || (!parent && other.affiliation !== creature.affiliation)
         || getXZDistance(creature.position, other.position) > WATER_SHARING_DISTANCE) continue;
 
       // Read the same pre-sharing knowledge for everyone to limit reports to one hop per update.
