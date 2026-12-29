@@ -97,6 +97,8 @@ export const CreatureInspectorPanel = memo(function CreatureInspectorPanel({
           <dt>食料の目標</dt><dd>{c.targetFoodId ?? 'なし'}</dd>
           {shelter && <><dt>雨宿り先</dt><dd>{shelter.id}{shelterDistance !== undefined && ` · 残り ${shelterDistance.toFixed(2)} 単位`}</dd></>}
           {c.cargo && <><dt>持ち物</dt><dd>{RESOURCE_LABELS[c.cargo]}</dd></>}
+          {c.carriedFruit && <><dt>持ち物</dt><dd>木の実</dd></>}
+          {Boolean(c.gutSeeds?.length) && <><dt>体内に残った種</dt><dd>{c.gutSeeds?.length}個</dd></>}
           {c.targetResourceId && <><dt>採集先</dt><dd>{c.targetResourceId}</dd></>}
           {c.followingParentId && <><dt>追っている親</dt><dd>{c.followingParentId}</dd></>}
           {c.movingToHomeId && <><dt>移住先</dt><dd>{c.movingToHomeId}</dd></>}

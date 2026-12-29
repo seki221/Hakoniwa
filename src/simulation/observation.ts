@@ -1,7 +1,7 @@
 import type { CreatureBehaviorState, CreatureState } from '../types/creature';
 import type { WorldState } from '../types/world';
 import type { WorldTime } from '../types/WorldTime';
-import type { Tree } from '../types/vegetation';
+import type { PlantEcology, Tree } from '../types/vegetation';
 import type { ResourceKind } from '../types/restArea';
 import { isInRestArea } from './systems/restAreas';
 import { getXZDistance } from './systems/space';
@@ -102,6 +102,11 @@ function recordActivity(previous: ObservedCreature, creature: CreatureState, wor
     if (creature.cargo) log(`${RESOURCE_LABELS[creature.cargo]}を拾った`);
     else if (before.cargo) log(`${RESOURCE_LABELS[before.cargo]}の運搬を終了`);
   }
+  if (before.carriedFruit && !creature.carriedFruit) {
+    log(creature.state === 'EATING' ? '持っていた実を食べた' : '実を手放した');
+  } else if (!before.carriedFruit && creature.carriedFruit) {
+    log('実を拾って持ち歩く');
+  }
   if (creature.avoidTarget && creature.avoidTarget.id !== before.avoidTarget?.id) {
     log(`一時的に迂回 · ${creature.avoidTarget.id}`);
   }
@@ -139,6 +144,7 @@ export type ObservationEvent = {
 
 export type ObservationSnapshot = {
   world: WorldState;
+  plantControl?: PlantEcology;
   creatures: ObservedCreature[];
   events: ObservationEvent[];
 };
@@ -159,7 +165,7 @@ export function createWorldObserver(initialWorld: WorldState) {
   initialWorld.creatures.forEach((creature) => active.set(creature.id, observe(creature, initialWorld)));
   let lastPublishedAt = initialWorld.time.elapsedSeconds;
   let snapshot: ObservationSnapshot = {
-    world: initialWorld, creatures: [...active.values()], events,
+    world: initialWorld, plantControl: initialWorld.plantEcology, creatures: [...active.values()], events,
   };
 
   return {
@@ -169,7 +175,7 @@ export function createWorldObserver(initialWorld: WorldState) {
     },
     getSnapshot: () => snapshot,
     getKey: (id: string) => active.get(id)?.key ?? null,
-    record(world: WorldState, creatureDeaths: readonly CreatureDeath[] = []) {
+    record(world: WorldState, creatureDeaths: readonly CreatureDeath[] = [], plantControl?: PlantEcology) {
       const nextIds = new Set(world.creatures.map((creature) => creature.id));
       const additions: ObservationEvent[] = [];
       for (const [id, subject] of active) {
@@ -203,7 +209,7 @@ export function createWorldObserver(initialWorld: WorldState) {
       // Status text needs a few updates per second, rather than a DOM render per frame.
       if (!additions.length && world.time.elapsedSeconds - lastPublishedAt < 0.25) return;
       lastPublishedAt = world.time.elapsedSeconds;
-      snapshot = { world, creatures: [...active.values()], events };
+      snapshot = { world, plantControl, creatures: [...active.values()], events };
       listeners.forEach((listener) => listener());
     },
   };

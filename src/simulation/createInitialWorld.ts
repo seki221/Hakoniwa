@@ -127,7 +127,9 @@ function createWorld(experiment: boolean): WorldState {
 
   return {
     fieldLimit,
-    ...(experiment && { plantEcology: { nextUpdateAt: 30, nextId: 0, seeds: [], germinations: 0, deaths: 0 } }),
+    ...(experiment && {
+      plantEcology: { nextUpdateAt: 30, nextId: 0, seeds: [], germinations: 0, deaths: 0, germinationSites: [] },
+    }),
     populationTotals: { births: 0, deaths: 0, startedDay: 0 },
     trees,
     resources,

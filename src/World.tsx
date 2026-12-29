@@ -14,7 +14,7 @@ import ObservationCamera from './components/ObservationCamera';
 import { ensureAnonymousSession } from './lib/auth';
 import { loadOrCreateWorld, saveWorld } from './lib/worldPersistence';
 import { createInitialWorld, createPlantExperiment } from './simulation/createInitialWorld';
-import { stepWorld } from './simulation/stepWorld';
+import { stepPlantComparison, stepWorld } from './simulation/stepWorld';
 import { LEGACY_FIELD_LIMIT } from './simulation/systems/space';
 import { formatError, WorldSaveConflict } from './lib/errors';
 import type { WorldState } from './types/world';
@@ -46,6 +46,8 @@ function WorldScene({
 }: WorldSceneProps) {
   const [world, setWorld] = useState(initialWorld);
   const currentWorld = useRef(initialWorld);
+  const [initialControl] = useState(() => initialWorld.plantEcology ? { ...initialWorld, creatures: [] } : null);
+  const plantControl = useRef<WorldState | null>(initialControl);
   const saveInProgress = useRef(false);
   const lastSavedTick = useRef(initialWorld.time.tick);
   const saveConflict = useRef(false);
@@ -56,12 +58,15 @@ function WorldScene({
     if (document.hidden || saveConflict.current) return;
     const dt = Math.min(delta, 0.1);
     const previousWorld = currentWorld.current;
-    const { world: nextWorld, deaths } = stepWorld(previousWorld, dt);
+    const control = plantControl.current;
+    const comparison = control ? stepPlantComparison(previousWorld, control, dt) : null;
+    const { world: nextWorld, deaths } = comparison ?? stepWorld(previousWorld, dt);
+    if (comparison) plantControl.current = comparison.control;
     groundWetness.current = updateGroundWetness(
       groundWetness.current, previousWorld.weather, dt * previousWorld.time.speed,
     );
     currentWorld.current = nextWorld;
-    observer.record(nextWorld, deaths);
+    observer.record(nextWorld, deaths, plantControl.current?.plantEcology);
     setWorld(nextWorld);
   });
 

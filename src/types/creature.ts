@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { ResourceKind } from './restArea';
+import type { FruitLineage, PlantFood } from './vegetation';
 
 export const ADULT_AGE = 720;
 export type Traits = { curiosity: number; caution: number; sociability: number };
@@ -52,6 +53,8 @@ export type CreatureState = {
   homeRestSeconds?: number;
   movingToHomeId?: string;
   cargo?: ResourceKind;
+  carriedFruit?: { food: PlantFood; carryUntil: number };
+  gutSeeds?: { id: string; lineage: FruitLineage; releaseAt: number }[];
   targetResourceId?: string;
   followingParentId?: string;
   navigation?: NavigationState;

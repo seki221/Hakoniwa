@@ -1,7 +1,8 @@
 import { ADULT_AGE, type CreatureState } from '../types/creature';
 import type { WorldState } from '../types/world';
 import { recoverRestingCreature, shouldForceRest, shouldKeepResting, updateStaminaAfterActivity } from './systems/fatigue';
-import { shouldCreatureSeekFood, startMeal, updateCreatureFoodBehavior } from './systems/foodSeeking';
+import { canPickNearbyFruit, shouldCreatureSeekFood, startMeal, updateCreatureFoodBehavior } from './systems/foodSeeking';
+import { dropCarriedFruit, eatCarriedFruit, takeFruit, updateFruitTransport } from './systems/fruitInteractions';
 import { consumeGrassBlade, updateGrassRegrowth } from './systems/grassLifecycle';
 import { spendMovementEnergy, updateHunger, URGENT_HUNGER } from './systems/hunger';
 import { updateCreatureLifeCycles, type CreatureDeath } from './systems/lifeCycle';
@@ -36,17 +37,18 @@ function seekFood(creature: CreatureState, neighbors: CreatureState[], world: St
   }
   const result = updateCreatureFoodBehavior(creature, neighbors, grassBlades, plantFoods,
     waterBasins, waterSources, world.fieldLimit ?? LEGACY_FIELD_LIMIT, delta, world);
-  const consumed = result.consumedFood;
-  if (consumed?.kind === 'GRASS') {
+  const food = result.reachedFood;
+  if (!food) return result.creature;
+  if (food.kind === 'GRASS') {
     world.grassBlades = grassBlades.map((blade) =>
-      blade.id === consumed.id ? consumeGrassBlade(blade, growthSeconds, waterBasins) : blade);
-  } else if (consumed?.kind === 'PLANT_FOOD') {
-    world.plantFoods = world.plantEcology
-      ? plantFoods.filter((plant) => plant.id !== consumed.id)
-      : plantFoods.map((plant) =>
-        plant.id === consumed.id ? consumePlantFood(plant, growthSeconds, waterBasins) : plant);
+      blade.id === food.id ? consumeGrassBlade(blade, growthSeconds, waterBasins) : blade);
+  } else {
+    const fruit = world.plantEcology && plantFoods.find((plant) => plant.id === food.id && plant.fruit);
+    if (fruit) return takeFruit(result.creature, fruit, world);
+    world.plantFoods = plantFoods.map((plant) =>
+      plant.id === food.id ? consumePlantFood(plant, growthSeconds, waterBasins) : plant);
   }
-  return result.creature;
+  return startMeal(result.creature, food.nutrition);
 }
 
 function act(
@@ -56,7 +58,8 @@ function act(
   const { time, weather, trees, restAreas, waterBasins, waterSources } = world;
   const limit = world.fieldLimit ?? LEGACY_FIELD_LIMIT;
   const needsWater = shouldCreatureSeekWater(previous);
-  const needsFood = shouldCreatureSeekFood(previous);
+  const needsFood = !previous.carriedFruit && (shouldCreatureSeekFood(previous)
+    || (world.plantEcology && world.plantFoods.some((food) => canPickNearbyFruit(previous, food))));
   const home = needsWater || needsFood ? undefined : getRestAreaForReturn(previous, restAreas);
   const resting = shouldKeepResting(previous);
   const creature = { ...previous, followingParentId: undefined, targetResourceId: undefined };
@@ -75,6 +78,10 @@ function act(
   }
   if (needsWater) {
     return updateCreatureWaterBehavior(creature, neighbors, waterBasins, waterSources, water, limit, delta, world);
+  }
+  if (creature.carriedFruit) {
+    const eating = eatCarriedFruit(creature, world);
+    if (eating) return eating;
   }
   if (needsFood) return seekFood(creature, neighbors, world, delta);
   if (home) {
@@ -101,6 +108,7 @@ function act(
 export const stepWorld = (
   world: WorldState,
   delta: number,
+  sharedWeather?: WorldState['weather'],
 ): { world: WorldState; deaths: CreatureDeath[] } => {
   const fieldLimit = world.fieldLimit ?? LEGACY_FIELD_LIMIT;
   const experiment = Boolean(world.plantEcology);
@@ -108,7 +116,7 @@ export const stepWorld = (
   const housed = experiment || world.restAreas ? world.creatures : assignRestAreas(world.creatures, restAreas);
   const time = updateWorldTime(world.time, delta);
   const minutes = delta * time.speed;
-  const weather = updateWeather(world.weather, minutes);
+  const weather = sharedWeather ?? updateWeather(world.weather, minutes);
   const soilMoisture = updateSoilMoisture(world.soilMoisture ?? 0.5, weather, minutes);
   const growthSeconds = (world.growthSeconds ?? world.time.elapsedSeconds) + delta * (0.5 + soilMoisture);
   const water = getDrinkableWaterTargets(world.waterBasins, world.waterSources);
@@ -149,7 +157,8 @@ export const stepWorld = (
       after.followingParentId = undefined;
       after.targetResourceId = undefined;
     }
-    creatures[index] = spendMovementEnergy(before, after);
+    const fed = spendMovementEnergy(before, after);
+    creatures[index] = experiment ? updateFruitTransport(fed, next) : fed;
   }
 
   next.waterSources = updateWaterSources(world.waterSources, world.waterBasins, creatures, time, weather, delta);
@@ -157,9 +166,17 @@ export const stepWorld = (
     creatures, world.waterBasins, next.waterSources, fieldLimit, delta,
   );
   next.creatures = living;
+  if (experiment) {
+    for (const { creature } of deaths) dropCarriedFruit(creature, next);
+  }
   const totals = world.populationTotals ?? { births: 0, deaths: 0, startedDay: world.time.day };
   next.populationTotals = births || deaths.length
     ? { ...totals, births: totals.births + births, deaths: totals.deaths + deaths.length }
     : totals;
   return { world: next, deaths };
 };
+
+export function stepPlantComparison(world: WorldState, control: WorldState, delta: number) {
+  const trial = stepWorld(world, delta);
+  return { ...trial, control: stepWorld(control, delta, trial.world.weather).world };
+}

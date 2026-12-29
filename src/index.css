@@ -280,3 +280,46 @@ body {
   color: #d4e9bf;
   text-underline-offset: 3px;
 }
+
+.plant-comparison {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.plant-comparison__column {
+  display: grid;
+  gap: 3px;
+  font-size: 10px;
+  color: #c0cec2;
+}
+.plant-comparison__column > strong { font-size: 11px; color: #f1f4ee; }
+.plant-comparison__map {
+  position: relative;
+  aspect-ratio: 1;
+  border: 1px solid #ffffff24;
+  border-radius: 5px;
+  background: #15201b;
+  overflow: hidden;
+}
+.plant-comparison__founder,
+.plant-comparison__dot {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  vertical-align: middle;
+}
+.plant-comparison__map > i { position: absolute; transform: translate(-50%, -50%); }
+.plant-comparison__water { background: #315162; border-radius: 50%; }
+.plant-comparison__map .plant-comparison__dot { width: 5px; height: 5px; }
+.plant-comparison__founder { border: 1px solid #a8beb0; }
+.plant-comparison__dot--FALLEN { background: #a6cf7c; }
+.plant-comparison__dot--CARRIED { background: #f0b85f; }
+.plant-comparison__dot--EATEN { background: #85d1ee; }
+.plant-comparison__legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1px 9px;
+  margin-top: 5px;
+  font-size: 10px;
+}
