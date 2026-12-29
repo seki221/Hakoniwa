@@ -1,18 +1,19 @@
 import type { CreatureState } from '../../types/creature';
+import { getXZDistance } from './space';
 
 export const MAX_SATIETY = 100;
-export const STARVATION_DAYS = 21;
-const GAME_MINUTES_PER_DAY = 24 * 60;
-export const HUNGER_RATE_PER_GAME_MINUTE =
-  MAX_SATIETY / (STARVATION_DAYS * GAME_MINUTES_PER_DAY);
+export const URGENT_HUNGER = 25;
+const DAILY_METABOLISM = 36;
+const MOVEMENT_COST = 0.12;
 
-export const updateHunger = (
-  creature: CreatureState,
-  elapsedGameMinutes: number,
-): CreatureState => ({
-  ...creature,
-  hunger: Math.max(
-    0,
-    creature.hunger - HUNGER_RATE_PER_GAME_MINUTE * elapsedGameMinutes,
-  ),
-});
+export function updateHunger(creature: CreatureState, elapsedGameMinutes: number): CreatureState {
+  const resting = creature.state === 'RESTING' || creature.state === 'SHELTERING';
+  const cost = DAILY_METABOLISM * elapsedGameMinutes / 1440 * (resting ? 0.5 : 1);
+  return { ...creature, hunger: Math.max(0, creature.hunger - cost) };
+}
+
+export function spendMovementEnergy(before: CreatureState, after: CreatureState): CreatureState {
+  const distance = getXZDistance(before.position, after.position);
+  if (!distance) return after;
+  return { ...after, hunger: Math.max(0, after.hunger - distance * MOVEMENT_COST) };
+}
