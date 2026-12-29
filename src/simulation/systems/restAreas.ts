@@ -6,7 +6,8 @@ import { getQuadrantCenters } from './spawning';
 import { getWaterBasinInteractionDistance, getXZDistance } from './space';
 
 export const REST_AREA_RADIUS = 2.5;
-export const MAX_REST_AREAS = 4;
+export const MAX_CAMPS = 4;
+export const MAX_REST_AREAS = 4 + MAX_CAMPS;
 const RETURN_STAMINA_RATIO = 0.4;
 const MAX_RETURN_DISTANCE = 6;
 const SEARCH_AXIS_OFFSETS = [0, -3, 3, -6, 6, -9, 9, -12, 12];
@@ -50,6 +51,7 @@ export const isInRestArea = (creature: CreatureState, area: RestArea): boolean =
   getXZDistance(creature.position, area) <= REST_AREA_RADIUS;
 
 export const getRestAreaForReturn = (creature: CreatureState, restAreas: RestArea[]): RestArea | undefined => {
+  if (creature.movingToHomeId || creature.avoidTarget?.id === creature.homeid) return undefined;
   if (creature.state !== 'RETURNING_TO_REST_AREA'
     && creature.stamina > creature.staminaProfile.maxStamina * RETURN_STAMINA_RATIO) return undefined;
   const area = restAreas.find(({ id }) => id === creature.homeid);
