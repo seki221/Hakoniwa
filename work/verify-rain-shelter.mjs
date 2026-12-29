@@ -15,6 +15,7 @@ const bundle = await rolldown({
       if (id === '\0test') return `
         export { createInitialWorld } from '${root}/src/simulation/createInitialWorld.ts';
         export { stepWorld } from '${root}/src/simulation/stepWorld.ts';
+        export { getRestAppearance, getShelterUsage } from '${root}/src/simulation/observation.ts';
         export { getWaterBasinInteractionDistance } from '${root}/src/simulation/systems/space.ts';
         export { getShelterPosition } from '${root}/src/simulation/systems/rainShelter.ts';
       `;
@@ -23,7 +24,10 @@ const bundle = await rolldown({
 });
 try {
   await bundle.write({ file: `${temp}/model.mjs`, format: 'esm' });
-  const { createInitialWorld, stepWorld, getShelterPosition, getWaterBasinInteractionDistance } = await import(pathToFileURL(`${temp}/model.mjs`));
+  const {
+    createInitialWorld, stepWorld, getShelterPosition, getWaterBasinInteractionDistance,
+    getRestAppearance, getShelterUsage,
+  } = await import(pathToFileURL(`${temp}/model.mjs`));
   let seed = 42;
   Math.random = () => ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 2 ** 32);
   const initial = createInitialWorld();
@@ -53,6 +57,19 @@ try {
   assert.deepEqual([...sheltered.states], ['HEADING_TO_SHELTER', 'SHELTERING']);
   assert.deepEqual([...exposed.states], ['WANDERING']);
   const staying = advance(sheltered.world, 2).world;
+  const visitor = staying.creatures[0];
+  const overlappingHome = [{ id: visitor.homeid, x: tree.x, z: tree.z }];
+  const sleeper = { ...visitor, state: 'RESTING', rainShelter: undefined };
+  assert.equal(getRestAppearance(visitor, overlappingHome).label, '木の下で雨宿り');
+  assert.equal(getRestAppearance(sleeper, overlappingHome).label, '巣で休息');
+  assert.equal(getRestAppearance(sleeper, []).label, '休息');
+  const incoming = {
+    ...fixture.creatures[0], id: 'incoming', state: 'HEADING_TO_SHELTER', rainShelter: { treeId: tree.id, slot: 1 },
+  };
+  const passing = { ...sleeper, id: 'passing', position: getShelterPosition(tree, 2) };
+  assert.deepEqual(getShelterUsage(tree, [visitor, incoming, passing]),
+    { sheltering: 1, reserved: 1, blocked: 1, available: 0 });
+  assert.equal(getShelterUsage(tree, [visitor, incoming]).available, 1);
   assert.deepEqual(staying.creatures[0].position, sheltered.world.creatures[0].position);
   assert.equal(advance({ ...staying, weather: initial.weather }, 1).world.creatures[0].rainShelter, undefined);
   const thirsty = { ...staying, creatures: [{ ...staying.creatures[0], thirst: 20 }] };
@@ -66,6 +83,8 @@ try {
   const filled = advance(group, 8).world;
   const occupants = filled.creatures.filter(({ state }) => state === 'SHELTERING');
   assert.equal(occupants.length, 3, JSON.stringify(filled.creatures.map(({ state, position, rainShelter }) => ({ state, position, rainShelter }))));
+  assert.deepEqual(getShelterUsage(tree, filled.creatures),
+    { sheltering: 3, reserved: 0, blocked: 0, available: 0 });
   assert.equal(new Set(occupants.map(({ rainShelter }) => rainShelter.slot)).size, 3);
   assert.equal(filled.creatures.find(({ state }) => state !== 'SHELTERING').rainShelter, undefined);
   assert.ok(advance({ ...fixture, trees: undefined }, 0.1).world.trees.length > 1);

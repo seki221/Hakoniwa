@@ -1,11 +1,19 @@
 import { useId, useState, useSyncExternalStore } from 'react';
+import type { CreatureState } from '../types/creature';
+import type { RestArea } from '../types/restArea';
 import { ConnectionOverlay, type ConnectionStatus } from './ConnectionOverlay';
 import {
-  BEHAVIOR_LABELS, DEATH_CAUSE_LABELS, formatWorldTime, type ObservationEvent, type WorldObserver,
+  BEHAVIOR_LABELS, DEATH_CAUSE_LABELS, formatWorldTime, getRestAppearance, type ObservationEvent, type WorldObserver,
 } from '../simulation/observation';
 
 const WEATHER_LABELS = { SUNNY: '晴れ', CLOUDY: '曇り', RAIN: '雨', SNOW: '雪', FOG: '霧' };
 const PRODUCTION_URL = 'https://hakoniwa-inky.vercel.app/';
+
+export function BehaviorLabel({ creature, areas }: { creature: CreatureState; areas?: RestArea[] }) {
+  const rest = getRestAppearance(creature, areas);
+  if (!rest) return BEHAVIOR_LABELS[creature.state];
+  return <><i className="rest-color" style={{ backgroundColor: rest.color }} aria-hidden="true" />{rest.label}</>;
+}
 
 export function EventList({ events }: { events: ObservationEvent[] }) {
   return events.length ? (
@@ -88,7 +96,7 @@ export default function ObservationHud({ observer, status, errorMessage, onSelec
         <div className="observation-scroll observation-roster">
           {creatures.map(({ key, creature }) => (
             <button type="button" key={key} onClick={() => onSelect(key)}>
-              <span>{creature.name}</span><small>{creature.state}</small>
+              <span>{creature.name}</span><small><BehaviorLabel creature={creature} areas={world.restAreas} /></small>
             </button>
           ))}
         </div>

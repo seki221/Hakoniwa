@@ -39,17 +39,24 @@ export function getShelterPosition(tree: Tree, slot: number): Vector3 {
   return new Vector3(tree.x + Math.cos(angle) * SLOT_RADIUS, 0, tree.z + Math.sin(angle) * SLOT_RADIUS);
 }
 
+export function getShelterSlotStatus(tree: Tree, slot: number, position: Vector3, creatures: CreatureState[]) {
+  const occupant = creatures.find(({ rainShelter }) => rainShelter?.treeId === tree.id && rainShelter.slot === slot);
+  if (occupant) return occupant.state === 'SHELTERING' ? 'sheltering' : 'reserved';
+  return creatures.some((other) => getXZDistance(other.position, position) < 1) ? 'blocked' : 'available';
+}
+
 export function chooseRainShelter(creature: CreatureState, neighbors: CreatureState[], trees: Tree[]) {
   let nearest;
   let nearestDistance = SHELTER_SEARCH_DISTANCE;
   for (const tree of trees) {
     for (let slot = 0; slot < SHELTER_CAPACITY; slot++) {
-      if (neighbors.some((other) => other.rainShelter?.treeId === tree.id && other.rainShelter.slot === slot)) continue;
       const position = getShelterPosition(tree, slot);
+      const status = getShelterSlotStatus(tree, slot, position, neighbors);
+      if (status === 'reserved' || status === 'sheltering') continue;
       const choice = { treeId: tree.id, slot, position };
       const alreadyReserved = creature.rainShelter?.treeId === tree.id && creature.rainShelter.slot === slot;
       if (alreadyReserved && creature.state === 'SHELTERING') return choice;
-      if (neighbors.some((other) => getXZDistance(other.position, position) < 1)) continue;
+      if (status === 'blocked') continue;
       if (alreadyReserved) return choice;
       const distance = getXZDistance(creature.position, position);
       if (distance < nearestDistance) {

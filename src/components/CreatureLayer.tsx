@@ -1,18 +1,19 @@
 import type { CreatureState } from '../types/creature';
+import type { RestArea } from '../types/restArea';
+import { getRestAppearance } from '../simulation/observation';
 import { CREATURE_RADIUS } from '../simulation/systems/space';
 import { getCreatureScale } from '../simulation/systems/lifeCycle';
 
 type CreatureLayerProps = {
   creatures: CreatureState[];
+  restAreas?: RestArea[];
   onHover: (id: string | null) => void;
   onSelect: (id: string) => void;
 };
 
-const getCreatureColor = (creature: CreatureState): string => {
-  if (creature.state === 'RESTING' || creature.state === 'SHELTERING') {
-    return '#7c8794';
-    // やや灰色い青紫系
-  }
+const getCreatureColor = (creature: CreatureState, restAreas?: RestArea[]): string => {
+  const rest = getRestAppearance(creature, restAreas);
+  if (rest) return rest.color;
 
   if (creature.state === 'DRINKING') {
     return '#5ba7d1';
@@ -36,7 +37,7 @@ const getCreatureColor = (creature: CreatureState): string => {
   // 灰みの橙系
 };
 
-export default function CreatureLayer({ creatures, onHover, onSelect }: CreatureLayerProps) {
+export default function CreatureLayer({ creatures, restAreas, onHover, onSelect }: CreatureLayerProps) {
   return (
     <group>
       {creatures.map((creature) => (
@@ -45,7 +46,7 @@ export default function CreatureLayer({ creatures, onHover, onSelect }: Creature
           onPointerOut={() => onHover(null)}
           onClick={(event) => { event.stopPropagation(); onSelect(creature.id); }}>
           <sphereGeometry args={[CREATURE_RADIUS]} />
-          <meshStandardMaterial color={getCreatureColor(creature)} />
+          <meshStandardMaterial color={getCreatureColor(creature, restAreas)} />
         </mesh>
       ))}
     </group>

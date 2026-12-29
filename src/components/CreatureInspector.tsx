@@ -4,13 +4,13 @@ import { Vector3 } from 'three';
 import type { CalculatePosition } from '@react-three/drei/web/Html';
 import type { CreatureState } from '../types/creature';
 import {
-  BEHAVIOR_LABELS, countKnownDrinkableWaterSources, describeCreatureBehavior, type InspectionSelection, type WorldObserver,
+  countKnownDrinkableWaterSources, describeCreatureBehavior, getShelterUsage, type InspectionSelection, type WorldObserver,
 } from '../simulation/observation';
 import { getCreatureLifeStage, getCreatureScale } from '../simulation/systems/lifeCycle';
-import { getShelterPosition } from '../simulation/systems/rainShelter';
+import { getShelterPosition, SHELTER_CAPACITY } from '../simulation/systems/rainShelter';
 import { getXZDistance } from '../simulation/systems/space';
 import { isInRestArea } from '../simulation/systems/restAreas';
-import { EventList } from './ObservationHud';
+import { BehaviorLabel, EventList } from './ObservationHud';
 
 type InspectorProps = {
   observer: WorldObserver;
@@ -42,7 +42,8 @@ export const CreatureInspectorPanel = memo(function CreatureInspectorPanel({
   const c = record.creature;
   const home = snapshot.world.restAreas?.find(({ id }) => id === c.homeid);
   const tree = snapshot.world.trees?.find(({ id }) => id === c.rainShelter?.treeId);
-  const shelterDistance = tree && c.rainShelter
+  const usage = active && tree ? getShelterUsage(tree, snapshot.world.creatures) : undefined;
+  const shelterDistance = tree && c.rainShelter && c.state === 'HEADING_TO_SHELTER'
     ? getXZDistance(c.position, getShelterPosition(tree, c.rainShelter.slot))
     : undefined;
   const knownWaterSources = c.knownWaterSources ?? [];
@@ -61,7 +62,17 @@ export const CreatureInspectorPanel = memo(function CreatureInspectorPanel({
         <button type="button" onClick={onClose} aria-label="個体の詳細を閉じる">×</button>
       </header>
       <div className="creature-inspector__body observation-scroll">
-        <div className="creature-inspector__state">{active ? BEHAVIOR_LABELS[c.state] : '死亡・最終観察値'}<span>{lifeStages[getCreatureLifeStage(c)]} · 第{c.generation}世代</span></div>
+        <div className="creature-inspector__state">
+          <strong>{active ? <BehaviorLabel creature={c} areas={snapshot.world.restAreas} /> : '死亡・最終観察値'}</strong>
+          <span>{lifeStages[getCreatureLifeStage(c)]} · 第{c.generation}世代</span>
+        </div>
+        {usage && (
+          <div className="shelter-usage">
+            <strong>空き {usage.available} / {SHELTER_CAPACITY}</strong>
+            <span>雨宿り {usage.sheltering}匹 · 移動中 {usage.reserved}匹</span>
+            {usage.blocked > 0 && <span>ほかの個体が近くにいるため {usage.blocked}か所は利用不可</span>}
+          </div>
+        )}
         <StatusMeter label="HP" value={c.hp} />
         <StatusMeter label="スタミナ" value={c.stamina} max={c.staminaProfile.maxStamina} />
         <StatusMeter label="満腹度" value={c.hunger} />
@@ -71,7 +82,7 @@ export const CreatureInspectorPanel = memo(function CreatureInspectorPanel({
         <dl className="creature-properties">
           <dt>水場の目標</dt><dd>{c.targetWaterSourceId ?? 'なし'}</dd>
           <dt>食料の目標</dt><dd>{c.targetFoodId ?? 'なし'}</dd>
-          {tree && <><dt>雨宿り先</dt><dd>{tree.id} · 残り {shelterDistance?.toFixed(2)} 単位</dd></>}
+          {tree && <><dt>雨宿り先</dt><dd>{tree.id}{shelterDistance !== undefined && ` · 残り ${shelterDistance.toFixed(2)} 単位`}</dd></>}
           <dt>移動速度</dt><dd>{c.velocity.length().toFixed(2)} 単位/実秒</dd>
           <dt>休息開始 / 終了</dt><dd>{(c.staminaProfile.maxStamina * c.staminaProfile.forcedRestRatio).toFixed(1)} / {(c.staminaProfile.maxStamina * c.staminaProfile.restedRatio).toFixed(1)}</dd>
           <dt>年齢 / 寿命</dt><dd>{c.age.toFixed(0)} / {c.lifeExpectancy.toFixed(0)} 実秒</dd>

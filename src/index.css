@@ -199,6 +199,20 @@ body {
 .observation-disclosure > summary:focus-visible { outline: 2px solid #ffe4a3; outline-offset: 2px; }
 .observation-roster button { display: grid; text-align: left; }
 .observation-roster small { color: #b8c9ae; }
+.rest-color { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; }
+.shelter-usage {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  padding: 7px 9px;
+  margin-bottom: 10px;
+  color: #cee1d9;
+  background: #55daca10;
+  border-radius: 6px;
+  font-size: 11px;
+}
+.shelter-usage strong { color: #81e0d3; font-variant-numeric: tabular-nums; }
 .observation-note { margin: 6px 0; color: #aebeae; font-size: 10px; line-height: 1.6; }
 .observation-note a { color: #ffe4a3; text-underline-offset: 2px; }
 
