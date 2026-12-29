@@ -114,6 +114,10 @@ world.creatures[0].familiarWaterSourceId = world.waterSources[0].id;
 world.creatures[0].mealTimeRemaining = 0.5;
 world.creatures[1].rainShelter = { treeId: world.trees[0].id, slot: 2 };
 world.creatures[1].state = 'HEADING_TO_SHELTER';
+world.creatures[0].cargo = 'WOOD';
+world.growthSeconds = 280;
+world.restAreas.push({ id: 'camp_0', x: 0, z: 0, roof: { x: 2, z: 0 },
+  stock: { FOOD: 2, STONE: 0, WOOD: 0, BRANCH: 1 } });
 world.time.tick = 10;
 await saveWorld(7, world);
 await saveWorld(7, world);
@@ -127,6 +131,9 @@ assert.equal(snapshots.length, 5, 'retention keeps five highest ticks');
 assert.deepEqual(snapshots.map((row) => row.tick), [13, 14, 15, 16, 17]);
 const loaded = await loadOrCreateWorld({ id: 'test-user' }, () => { throw Error('must not reinitialize'); });
 assert.equal(loaded.world.time.tick, 17);
+assert.equal(loaded.world.creatures[0].cargo, 'WOOD');
+assert.equal(loaded.world.growthSeconds, 280);
+assert.deepEqual(loaded.world.resources, world.resources);
 assert.deepEqual(loaded.world.weather, world.weather, 'snow weather survives save and reload');
 assert.deepEqual(loaded.world.populationTotals, world.populationTotals, 'birth and death totals survive a reload');
 assert.equal(loaded.world.creatures[0].reproductionTimer, world.creatures[0].reproductionTimer, 'reproduction countdown survives a reload');
@@ -143,10 +150,15 @@ assert.equal(typeof loaded.world.creatures[0].position.distanceTo, 'function', '
 const legacySnapshot = snapshots.find((snapshot) => snapshot.tick === 17).state;
 delete legacySnapshot.fieldLimit;
 delete legacySnapshot.restAreas;
+delete legacySnapshot.resources;
+delete legacySnapshot.growthSeconds;
+delete legacySnapshot.soilMoisture;
 delete legacySnapshot.trees;
 delete legacySnapshot.populationTotals;
 legacySnapshot.time = { ...legacySnapshot.time, day: 4, elapsedSeconds: 4 * 24 * 60 / legacySnapshot.time.speed };
 for (const creature of legacySnapshot.creatures) {
+  delete creature.traits;
+  delete creature.cargo;
   delete creature.knownWaterSources;
   delete creature.familiarWaterSourceId;
   delete creature.mealTimeRemaining;

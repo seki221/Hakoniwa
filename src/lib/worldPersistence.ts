@@ -88,6 +88,11 @@ const serializeWorld = (world: WorldState): StoredWorldState => ({
   })),
 });
 
+const isUnit = (n: number) => Number.isFinite(n) && n >= 0 && n <= 1;
+const nonnegative = (n: number) => Number.isFinite(n) && n >= 0;
+const materialKinds = ['BRANCH', 'WOOD', 'STONE'];
+const stockKinds = ['FOOD', ...materialKinds];
+
 const isStoredWorld = (value: unknown): value is StoredWorldState => {
   if (!value || typeof value !== 'object') {
     return false;
@@ -98,6 +103,12 @@ const isStoredWorld = (value: unknown): value is StoredWorldState => {
     && (candidate.fieldLimit === undefined || (
       Number.isFinite(candidate.fieldLimit) && candidate.fieldLimit > 0 && candidate.fieldLimit <= TERRAIN_SIZE / 2
     ))
+    && (candidate.soilMoisture === undefined || isUnit(candidate.soilMoisture))
+    && (candidate.growthSeconds === undefined || nonnegative(candidate.growthSeconds))
+    && (candidate.resources === undefined || (Array.isArray(candidate.resources)
+      && candidate.resources.every((item) => item && typeof item.id === 'string' && materialKinds.includes(item.kind)
+        && Number.isFinite(item.x) && Number.isFinite(item.z))
+      && new Set(candidate.resources.map((item) => item.id)).size === candidate.resources.length))
     && (candidate.restAreas === undefined || areStoredRestAreas(candidate.restAreas, candidate.fieldLimit ?? LEGACY_FIELD_LIMIT))
     && (candidate.trees === undefined || (
       Array.isArray(candidate.trees) && candidate.trees.length <= MAX_TREES
@@ -125,6 +136,18 @@ const isStoredWorld = (value: unknown): value is StoredWorldState => {
     ))
     && candidate.creatures.every((creature) => creature &&
       [creature.age, creature.lifeExpectancy, creature.hunger, creature.thirst, creature.stamina].every(Number.isFinite)
+      && [creature.knownTreeIds, creature.knownHomeIds, creature.knownFoodIds].every((list) =>
+        list === undefined || (Array.isArray(list) && list.every((id) => typeof id === 'string')))
+      && (creature.traits === undefined || (creature.traits &&
+        [creature.traits.caution, creature.traits.curiosity, creature.traits.sociability].every(isUnit)))
+      && (creature.cargo === undefined || stockKinds.includes(creature.cargo))
+      && [creature.homeRestSeconds, creature.lastMoveAge].every((n) => n === undefined || nonnegative(n))
+      && [creature.movingToHomeId, creature.followingParentId, creature.targetResourceId]
+        .every((id) => id === undefined || typeof id === 'string')
+      && (creature.avoidTarget === undefined || (creature.avoidTarget && typeof creature.avoidTarget.id === 'string'
+        && nonnegative(creature.avoidTarget.remaining)))
+      && (creature.navigation === undefined || (creature.navigation && typeof creature.navigation.targetId === 'string'
+        && [creature.navigation.bestDistance, creature.navigation.stalledSeconds].every(nonnegative)))
       && (creature.familiarWaterSourceId == null || typeof creature.familiarWaterSourceId === 'string')
       && (creature.rainShelter === undefined || (
         creature.rainShelter !== null && typeof creature.rainShelter.treeId === 'string'
@@ -159,10 +182,16 @@ function areStoredRestAreas(value: unknown, fieldLimit: number): boolean {
   if (!Array.isArray(value) || value.length > MAX_REST_AREAS) return false;
   const ids = new Set<string>();
   return value.every((area) => {
-    if (!area || typeof area.id !== 'string' || !/^rest_area_[0-3]$/.test(area.id) || ids.has(area.id)
+    if (!area || typeof area.id !== 'string' || !/^(rest_area|camp)_[0-3]$/.test(area.id) || ids.has(area.id)
       || !Number.isFinite(area.x) || !Number.isFinite(area.z)
       || Math.max(Math.abs(area.x), Math.abs(area.z)) + REST_AREA_RADIUS > fieldLimit) return false;
 
+    if (area.stock !== undefined && (!area.stock || !stockKinds.every((kind) =>
+      Number.isSafeInteger(area.stock[kind]) && area.stock[kind] >= 0))) return false;
+    if (area.roof !== undefined && (!area.roof || !Number.isFinite(area.roof.x) || !Number.isFinite(area.roof.z)
+      || Math.max(Math.abs(area.roof.x), Math.abs(area.roof.z)) + TREE_CANOPY_RADIUS > fieldLimit)) return false;
+    if (area.buildProgress !== undefined && !isUnit(area.buildProgress)) return false;
+    if (area.shelterShortage !== undefined && !nonnegative(area.shelterShortage)) return false;
     ids.add(area.id);
     return true;
   });
