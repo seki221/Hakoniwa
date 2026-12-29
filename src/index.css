@@ -274,3 +274,9 @@ body {
   .observation-hud__time { font-size: 19px; }
   .creature-inspector-pinned .creature-inspector__body { max-height: min(350px, 46dvh); }
 }
+
+.observation-world-link {
+  display: inline-block;
+  color: #d4e9bf;
+  text-underline-offset: 3px;
+}

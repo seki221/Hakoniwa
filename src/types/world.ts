@@ -1,6 +1,6 @@
 import type { CreatureState } from './creature';
 import type { WaterBasin, WaterSource } from './waterSource';
-import type { GrassBlade, PlantFood, Tree } from './vegetation';
+import type { GrassBlade, PlantEcology, PlantFood, Tree } from './vegetation';
 import type { WorldTime } from './WorldTime';
 import type { WeatherState } from './Weather';
 import type { ResourceKind, RestArea } from './restArea';
@@ -13,6 +13,7 @@ export type GroundResource = {
 };
 
 export type WorldState = {
+  plantEcology?: PlantEcology;
   populationTotals?: {
     births: number;
     deaths: number;

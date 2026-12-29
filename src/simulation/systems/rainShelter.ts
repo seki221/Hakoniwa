@@ -13,7 +13,8 @@ export const ROOF_HEIGHT = 2.5;
 
 export function getShelters(trees: Tree[], areas: RestArea[]): Tree[] {
   const roofs = areas.flatMap((area) => area.roof ? [{ ...area.roof, id: 'roof_' + area.id }] : []);
-  return roofs.length ? [...trees, ...roofs] : trees;
+  const canopies = trees.filter((tree) => !tree.life || tree.life.growth >= 1);
+  return [...canopies, ...roofs];
 }
 
 export const TREE_CANOPY_RADIUS = 2;

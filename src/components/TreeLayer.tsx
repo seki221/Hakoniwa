@@ -15,7 +15,7 @@ const foliage = [
 export default memo(function TreeLayer({ trees, waterBasins }: { trees: Tree[]; waterBasins: WaterBasin[] }) {
   return trees.map((tree, index) => (
     <group key={tree.id} name={tree.id} position={[tree.x, getTerrainHeightAtPosition(tree.x, tree.z, waterBasins), tree.z]}
-      rotation={[0, index * 2.4, 0]}>
+      scale={tree.life?.growth ?? 1} rotation={[0, tree.life ? (tree.x + tree.z) * 0.35 : index * 2.4, 0]}>
       <mesh position={[0, 1.38, 0]} castShadow receiveShadow raycast={() => null}>
         <cylinderGeometry args={[0.14, 0.25, 2.8, 9]} />
         <meshStandardMaterial color="#624b37" roughness={1} />

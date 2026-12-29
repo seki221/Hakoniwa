@@ -122,7 +122,9 @@ const getMovementObstacles = (
     if (basin) include(basin.position, getWaterBasinInteractionDistance(basin));
   }
   if (options.context) {
-    for (const tree of options.context.trees) include(tree, CREATURE_RADIUS + 0.25);
+    for (const tree of options.context.trees) {
+      if (!tree.life || tree.life.growth >= 0.5) include(tree, CREATURE_RADIUS + 0.25 * (tree.life?.growth ?? 1));
+    }
     for (const resource of options.context.resources) {
       if (resource.kind === 'STONE') include(resource, CREATURE_RADIUS + 0.5);
     }

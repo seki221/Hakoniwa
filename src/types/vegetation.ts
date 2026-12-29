@@ -22,6 +22,22 @@ export type PlantFood = {
   nutrition: number;
   isAvailable: boolean;
   regrowsAt: number;
+  fruit?: { parentId: string; generation: number; dropsAt: number; decaysAt: number };
 };
 
-export type Tree = { id: string; x: number; z: number };
+export type Tree = {
+  id: string;
+  x: number;
+  z: number;
+  life?: { growth: number; reserves: number; age: number; generation: number; parentId?: string };
+};
+
+export type PlantSeed = { id: string; x: number; z: number; expiresAt: number; parentId: string; generation: number };
+
+export type PlantEcology = {
+  nextUpdateAt: number;
+  nextId: number;
+  seeds: PlantSeed[];
+  germinations: number;
+  deaths: number;
+};

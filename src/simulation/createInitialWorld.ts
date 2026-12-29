@@ -24,6 +24,7 @@ import { createTrees } from './systems/rainShelter';
 import { assignRestAreas, createRestAreas } from './systems/restAreas';
 
 import { createResources } from './systems/settlement';
+import { createFounderTrees } from './systems/plantEcology';
 import { initialTraits } from './systems/perception';
 
 const MIN_SPACING = 2.5;
@@ -112,18 +113,21 @@ const createCreatures = (
   return creatures;
 };
 
-export const createInitialWorld = (): WorldState => {
+function createWorld(experiment: boolean): WorldState {
   const fieldLimit = INITIAL_FIELD_LIMIT;
   const { waterBasins, waterSources } = createInitialWaterBodies(fieldLimit);
-  const restAreas = createRestAreas(fieldLimit, waterBasins);
-  const trees = createTrees(fieldLimit, waterBasins);
-  const resources = createResources(fieldLimit, trees, waterBasins, restAreas);
-  const creatures = assignRestAreas(createCreatures(waterBasins, waterSources, fieldLimit, trees, resources), restAreas);
+  const restAreas = experiment ? [] : createRestAreas(fieldLimit, waterBasins);
+  const sites = createTrees(fieldLimit, waterBasins);
+  const trees = experiment ? createFounderTrees(sites) : sites;
+  const resources = experiment ? [] : createResources(fieldLimit, trees, waterBasins, restAreas);
+  const founders = createCreatures(waterBasins, waterSources, fieldLimit, trees, resources);
+  const creatures = experiment ? founders : assignRestAreas(founders, restAreas);
   const grassBlades = createInitialGrassBlades(waterBasins, fieldLimit);
-  const plantFoods = createInitialPlantFoods(grassBlades);
+  const plantFoods = experiment ? [] : createInitialPlantFoods(grassBlades);
 
   return {
     fieldLimit,
+    ...(experiment && { plantEcology: { nextUpdateAt: 30, nextId: 0, seeds: [], germinations: 0, deaths: 0 } }),
     populationTotals: { births: 0, deaths: 0, startedDay: 0 },
     trees,
     resources,
@@ -137,4 +141,7 @@ export const createInitialWorld = (): WorldState => {
     time: createInitialWorldTime(),
     weather: createInitialWeather(),
   };
-};
+}
+
+export const createInitialWorld = () => createWorld(false);
+export const createPlantExperiment = () => createWorld(true);

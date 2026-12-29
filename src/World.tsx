@@ -13,7 +13,7 @@ import DistantTerrain from './components/DistantTerrain';
 import ObservationCamera from './components/ObservationCamera';
 import { ensureAnonymousSession } from './lib/auth';
 import { loadOrCreateWorld, saveWorld } from './lib/worldPersistence';
-import { createInitialWorld } from './simulation/createInitialWorld';
+import { createInitialWorld, createPlantExperiment } from './simulation/createInitialWorld';
 import { stepWorld } from './simulation/stepWorld';
 import { LEGACY_FIELD_LIMIT } from './simulation/systems/space';
 import { formatError, WorldSaveConflict } from './lib/errors';
@@ -26,7 +26,7 @@ const SAVE_INTERVAL_MILLISECONDS = 30_000;
 
 type WorldSceneProps = {
   initialWorld: WorldState;
-  worldId: number;
+  worldId: number | null;
   onSaveStatusChange: (status: ConnectionStatus, errorMessage?: string) => void;
   observer: WorldObserver;
   selection: InspectionSelection | null;
@@ -66,6 +66,7 @@ function WorldScene({
   });
 
   useEffect(() => {
+    if (worldId === null) return;
     const save = async () => {
       if (saveInProgress.current || saveConflict.current || document.hidden
         || currentWorld.current.time.tick === lastSavedTick.current) {
@@ -107,11 +108,16 @@ function WorldScene({
 }
 
 export default function World() {
+  const experiment = new URLSearchParams(window.location.search).get('world') === 'plant-experiment';
   const [loadedWorld, setLoadedWorld] = useState<{
-    id: number;
+    id: number | null;
     state: WorldState;
     observer: WorldObserver;
-  } | null>(null);
+  } | null>(() => {
+    if (!experiment) return null;
+    const state = createPlantExperiment();
+    return { id: null, state, observer: createWorldObserver(state) };
+  });
   const [selection, setSelection] = useState<InspectionSelection | null>(null);
   const hoverTimeout = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [connectionStatus, setConnectionStatus] =
@@ -119,6 +125,7 @@ export default function World() {
   const [connectionError, setConnectionError] = useState<string>();
 
   useEffect(() => {
+    if (experiment) return;
     let isActive = true;
 
     const connect = async () => {
@@ -144,7 +151,7 @@ export default function World() {
     return () => {
       isActive = false;
     };
-  }, []);
+  }, [experiment]);
 
   const handleSaveStatusChange = useCallback(
     (status: ConnectionStatus, errorMessage?: string) => {
@@ -218,7 +225,12 @@ export default function World() {
       )}
       {loadedWorld ? (
         <ObservationHud observer={loadedWorld.observer} status={connectionStatus} errorMessage={connectionError} onSelect={selectKey} />
-      ) : <ConnectionOverlay status={connectionStatus} errorMessage={connectionError} />}
+      ) : (
+        <aside className="observation-hud" aria-label="箱庭の接続">
+          <ConnectionOverlay status={connectionStatus} errorMessage={connectionError} />
+          <a className="observation-world-link" href="?world=plant-experiment">植物の実験世界を開く</a>
+        </aside>
+      )}
       {loadedWorld && selection?.pinned && (
         <div className="creature-inspector-pinned">
           <CreatureInspectorPanel observer={loadedWorld.observer} selection={selection} onPin={pinInspector}

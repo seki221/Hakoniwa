@@ -1,15 +1,16 @@
+import { MAX_ECOLOGY_TREES } from '../simulation/systems/plantEcology';
 import { useFrame } from '@react-three/fiber';
 import { useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import { getDeterministicUnitValue, getTerrainHeightAtPosition } from '../simulation/systems/environment';
-import { getShelters, MAX_TREES, ROOF_HEIGHT, TREE_CANOPY_RADIUS, TREE_CROWN_HEIGHT } from '../simulation/systems/rainShelter';
+import { getShelters, ROOF_HEIGHT, TREE_CANOPY_RADIUS, TREE_CROWN_HEIGHT } from '../simulation/systems/rainShelter';
 import { MAX_REST_AREAS } from '../simulation/systems/restAreas';
 import type { WorldState } from '../types/world';
 import { CLOUD_BASE_HEIGHT } from '../scene/weatherScenery';
 
 const NEAR_PARTICLES = 1800;
 const FAR_PARTICLES = 6200;
-const MAX_CANOPIES = MAX_TREES + MAX_REST_AREAS;
+const MAX_CANOPIES = MAX_ECOLOGY_TREES + MAX_REST_AREAS;
 const WIND_SPEED = { CALM: 0.2, BREEZE: 1.1, GALE: 4.5, STORM: 7 };
 
 const vertexShader = /* glsl */ `

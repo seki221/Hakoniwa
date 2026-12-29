@@ -25,7 +25,8 @@ export default function SimulationScene({ world, onCreatureHover, onCreatureSele
         waterBasins={world.waterBasins} />
       {world.trees && <TreeLayer trees={world.trees} waterBasins={world.waterBasins} />}
       <GrassLayer grassBlades={world.grassBlades} />
-      <PlantFoodLayer plantFoods={world.plantFoods} />
+      <PlantFoodLayer plantFoods={world.plantFoods} trees={world.trees} seeds={world.plantEcology?.seeds}
+        waterBasins={world.waterBasins} />
       {world.restAreas && <RestAreaLayer areas={world.restAreas} waterBasins={world.waterBasins} />}
       <CreatureLayer creatures={world.creatures} restAreas={world.restAreas}
         onHover={onCreatureHover} onSelect={onCreatureSelect} />

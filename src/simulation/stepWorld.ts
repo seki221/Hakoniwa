@@ -7,6 +7,7 @@ import { spendMovementEnergy, updateHunger, URGENT_HUNGER } from './systems/hung
 import { updateCreatureLifeCycles, type CreatureDeath } from './systems/lifeCycle';
 import { updateCreatureMovingTowardPosition, updateWanderingCreature } from './systems/movement';
 import { initialTraits, learnSurroundings, nearbyParent } from './systems/perception';
+import { updatePlantEcology } from './systems/plantEcology';
 import { consumePlantFood, updatePlantFoodRegrowth } from './systems/plantFoodLifecycle';
 import { chooseRainShelter, createTrees, getShelters, updateRainShelter } from './systems/rainShelter';
 import { assignRestAreas, createRestAreas, getRestAreaForReturn, getRestAreaTarget, isInRestArea } from './systems/restAreas';
@@ -40,8 +41,10 @@ function seekFood(creature: CreatureState, neighbors: CreatureState[], world: St
     world.grassBlades = grassBlades.map((blade) =>
       blade.id === consumed.id ? consumeGrassBlade(blade, growthSeconds, waterBasins) : blade);
   } else if (consumed?.kind === 'PLANT_FOOD') {
-    world.plantFoods = plantFoods.map((plant) =>
-      plant.id === consumed.id ? consumePlantFood(plant, growthSeconds, waterBasins) : plant);
+    world.plantFoods = world.plantEcology
+      ? plantFoods.filter((plant) => plant.id !== consumed.id)
+      : plantFoods.map((plant) =>
+        plant.id === consumed.id ? consumePlantFood(plant, growthSeconds, waterBasins) : plant);
   }
   return result.creature;
 }
@@ -88,7 +91,7 @@ function act(
       parent.position, neighbors, waterBasins, waterSources, limit, delta, { context: world, targetId: parent.id },
     );
   }
-  if (creature.age >= ADULT_AGE) {
+  if (!world.plantEcology && creature.age >= ADULT_AGE) {
     const work = updateSettlement({ ...creature, targetResourceId: previous.targetResourceId }, world, neighbors, delta);
     if (work) return work;
   }
@@ -100,10 +103,9 @@ export const stepWorld = (
   delta: number,
 ): { world: WorldState; deaths: CreatureDeath[] } => {
   const fieldLimit = world.fieldLimit ?? LEGACY_FIELD_LIMIT;
-  const trees = world.trees ?? createTrees(fieldLimit, world.waterBasins);
-  const restAreas = world.restAreas ?? createRestAreas(fieldLimit, world.waterBasins);
-  const resources = world.resources ?? createResources(fieldLimit, trees, world.waterBasins, restAreas);
-  const housed = world.restAreas ? world.creatures : assignRestAreas(world.creatures, restAreas);
+  const experiment = Boolean(world.plantEcology);
+  const restAreas = experiment ? [] : world.restAreas ?? createRestAreas(fieldLimit, world.waterBasins);
+  const housed = experiment || world.restAreas ? world.creatures : assignRestAreas(world.creatures, restAreas);
   const time = updateWorldTime(world.time, delta);
   const minutes = delta * time.speed;
   const weather = updateWeather(world.weather, minutes);
@@ -113,9 +115,17 @@ export const stepWorld = (
   const observe = world.time.tick === 0 || Math.floor(time.elapsedSeconds) > Math.floor(world.time.elapsedSeconds)
     || housed.some((c) => !c.knownWaterSources || !c.knownTreeIds || !c.knownFoodIds);
   const informed = observe ? updateWaterKnowledge(housed, water) : housed;
-  const plantFoods = updatePlantFoodRegrowth(world.plantFoods, growthSeconds);
+  const vegetation = { ...world, time, weather, soilMoisture };
+  if (experiment) updatePlantEcology(vegetation);
+  const trees = vegetation.trees ?? (experiment ? [] : createTrees(fieldLimit, world.waterBasins));
+  const resources = experiment ? [] : world.resources ?? createResources(fieldLimit, trees, world.waterBasins, restAreas);
+  const plantFoods = experiment ? vegetation.plantFoods : updatePlantFoodRegrowth(world.plantFoods, growthSeconds);
+  const currentFoodIds = experiment && observe ? new Set(plantFoods.map(({ id }) => id)) : undefined;
+  const currentTreeIds = experiment && observe ? new Set(trees.map(({ id }) => id)) : undefined;
   const creatures = informed.map((current) => {
     const aware = observe ? learnSurroundings(current, informed, trees, plantFoods) : current;
+    if (currentFoodIds) aware.knownFoodIds = aware.knownFoodIds?.filter((id) => currentFoodIds.has(id));
+    if (currentTreeIds) aware.knownTreeIds = aware.knownTreeIds?.filter((id) => currentTreeIds.has(id));
     const creature = updateHunger(updateThirst(updateHomeKnowledge(aware, restAreas, delta), minutes), minutes);
     creature.traits ??= initialTraits(creature.id);
     const avoid = creature.avoidTarget;
@@ -125,7 +135,7 @@ export const stepWorld = (
 
   // Each individual sees earlier pickups, reservations and deliveries in this step.
   const next: StepState = {
-    ...world, trees, restAreas, resources, time, weather, soilMoisture, growthSeconds,
+    ...vegetation, trees, restAreas, resources, growthSeconds,
     plantFoods, grassBlades: updateGrassRegrowth(world.grassBlades, growthSeconds), creatures,
   };
   for (const [index, before] of creatures.entries()) {

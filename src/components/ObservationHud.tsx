@@ -57,6 +57,9 @@ export default function ObservationHud({ observer, status, errorMessage, onSelec
   const contentId = useId();
   const { world, creatures, events } = useSyncExternalStore(observer.subscribe, observer.getSnapshot);
   const { births = 0, deaths = 0, startedDay = world.time.day } = world.populationTotals ?? {};
+  const ecology = world.plantEcology;
+  const plants = world.trees ?? [];
+  const seedlings = plants.filter((tree) => tree.life && tree.life.growth < 1).length;
   return (
     <aside className={`observation-hud${isOpen ? '' : ' observation-hud--collapsed'}`} aria-label="箱庭の観察">
       <div className="observation-hud__heading">
@@ -87,11 +90,26 @@ export default function ObservationHud({ observer, status, errorMessage, onSelec
         <span>降水量 {world.weather.precipitation.toFixed(2)} · {world.weather.temperature}℃ · 湿度 {Math.round(world.weather.humidity * 100)}%</span>
         <span>土壌水分 {Math.round((world.soilMoisture ?? 0.5) * 100)}%</span>
       </div>
-      <ConnectionOverlay status={status} errorMessage={errorMessage} />
+      {ecology ? (
+        <div className="observation-weather">
+          <strong>植物の実験世界</strong>
+          <span>成木 {plants.length - seedlings} · 苗 {seedlings} · 実 {world.plantFoods.length} · 種 {ecology.seeds.length}</span>
+          <span>発芽 {ecology.germinations} · 枯死 {ecology.deaths}（累計）</span>
+          <span>この実験はページを開いている間だけ進みます。再読み込みで最初から始まります。</span>
+          <a className="observation-world-link" href="?">保存された箱庭へ戻る</a>
+        </div>
+      ) : (
+        <>
+          <ConnectionOverlay status={status} errorMessage={errorMessage} />
+          <a className="observation-world-link" href="?world=plant-experiment">植物の実験世界を開く（保存なし）</a>
+        </>
+      )}
       {window.location.hostname.endsWith('.vercel.app') && window.location.origin !== new URL(PRODUCTION_URL).origin && (
         <p className="observation-note">このURLはデプロイ確認用です。普段使う箱庭は <a href={PRODUCTION_URL}>本番URLを開く</a> からアクセスしてください。URLごとにセーブが分かれる場合があります。</p>
       )}
-      {creatures.length === 0 && <p className="observation-note">現在、生物は0体です。保存された箱庭を読み込んでおり、再読み込みでは初期個体を追加しません。</p>}
+      {creatures.length === 0 && <p className="observation-note">
+        {ecology ? '現在、生き物は0体です。植物の変化は続きます。' : '現在、生物は0体です。保存された箱庭を読み込んでおり、再読み込みでは初期個体を追加しません。'}
+      </p>}
       <details className="observation-disclosure">
         <summary>個体一覧 <span>{creatures.length}</span></summary>
         <div className="observation-scroll observation-roster">
@@ -105,7 +123,7 @@ export default function ObservationHud({ observer, status, errorMessage, onSelec
       <details className="observation-disclosure">
         <summary>出生・死亡履歴 <span>{events.length}</span></summary>
         <div className="observation-scroll"><EventList events={events} /></div>
-        <p className="observation-note">この起動中の最新100件です。上の累計は保存時点まで引き継がれます。</p>
+        <p className="observation-note">この起動中の最新100件です。{!ecology && '上の累計は保存時点まで引き継がれます。'}</p>
       </details>
       <p className="observation-note">個体にカーソルで詳細 · クリックで固定 · Escで閉じる</p>
       </div>

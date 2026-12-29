@@ -1,0 +1,119 @@
+import { Vector3 } from 'three';
+import type { PlantFood, PlantSeed, Tree } from '../../types/vegetation';
+import type { WorldState } from '../../types/world';
+import { sampleEnvironmentAt } from './environment';
+import { TREE_CANOPY_RADIUS } from './rainShelter';
+import { getXZDistance, LEGACY_FIELD_LIMIT } from './space';
+
+const UPDATE_MINUTES = 30;
+const TREE_LIFESPAN_MINUTES = 4_320;
+const FRUIT_RIPENING_MINUTES = 120;
+const FRUIT_DECAY_MINUTES = 180;
+const SEED_LIFESPAN_MINUTES = 720;
+const FRUIT_COST = 0.65;
+export const MAX_ECOLOGY_TREES = 24;
+
+export function createFounderTrees(sites: Tree[]): Tree[] {
+  return sites.filter((_, index) => index % 2 === 0).map((tree, index) => ({
+    ...tree,
+    life: { growth: 1, reserves: 0.75, age: index * 840, generation: 0 },
+  }));
+}
+
+export function updatePlantEcology(world: WorldState) {
+  const ecology = world.plantEcology;
+  if (!ecology) return;
+  const now = world.time.elapsedSeconds * world.time.speed;
+  if (now + 1e-6 < ecology.nextUpdateAt) return;
+
+  const trees: Tree[] = [];
+  const fruits: PlantFood[] = [];
+  const newSeeds: PlantSeed[] = [];
+  let { deaths, germinations, nextId } = ecology;
+  const fieldLimit = world.fieldLimit ?? LEGACY_FIELD_LIMIT;
+  const daylight = Math.max(0, Math.sin(Math.PI * (world.time.hour + world.time.minute / 60 - 6) / 12));
+  const light = daylight * (world.weather.condition === 'SUNNY' ? 1 : 0.55);
+  const sample = (x: number, z: number) => sampleEnvironmentAt(x, z, world.waterBasins);
+  const moistureAt = (local: number) => local * 0.55 + (world.soilMoisture ?? 0.5) * 0.45;
+  const attachedParents = new Set<string>();
+
+  for (const food of world.plantFoods) {
+    const fruit = food.fruit;
+    if (!fruit) continue;
+    if (now < fruit.dropsAt) {
+      attachedParents.add(fruit.parentId);
+      fruits.push(food);
+    } else if (now < fruit.decaysAt) {
+      if (food.isAvailable) {
+        fruits.push(food);
+      } else {
+        const site = sample(food.position.x, food.position.z);
+        if (!site.isWater && Math.max(Math.abs(food.position.x), Math.abs(food.position.z)) <= fieldLimit) {
+          const position = food.position.clone().setY(site.height + 0.14);
+          fruits.push({ ...food, position, isAvailable: true });
+        }
+      }
+    } else if (food.isAvailable) {
+      // A fallen fruit can leave a seed after its parent is gone.
+      newSeeds.push({
+        id: food.id, x: food.position.x, z: food.position.z,
+        expiresAt: now + SEED_LIFESPAN_MINUTES, parentId: fruit.parentId, generation: fruit.generation,
+      });
+    }
+  }
+
+  for (const tree of world.trees ?? []) {
+    if (!tree.life) continue;
+    const { moisture } = sample(tree.x, tree.z);
+    const water = moistureAt(moisture);
+    const age = tree.life.age + UPDATE_MINUTES;
+    let reserves = Math.min(2, tree.life.reserves + light * water * 0.52 - 0.022);
+    if (reserves <= 0 || age >= TREE_LIFESPAN_MINUTES) {
+      deaths++;
+      continue;
+    }
+    const growthGain = Math.max(0, Math.min(1 - tree.life.growth, light * water * 0.22, reserves - 0.2));
+    const growth = tree.life.growth + growthGain;
+    reserves -= growthGain;
+    if (growth === 1 && light > 0 && reserves >= 1.15 && !attachedParents.has(tree.id)) {
+      const angle = Math.random() * Math.PI * 2;
+      const distance = 1.6 + Math.random() * 3.7;
+      const x = tree.x + Math.cos(angle) * distance;
+      const z = tree.z + Math.sin(angle) * distance;
+      const position = new Vector3(x, 0, z);
+      // The fruit's ground coordinates are chosen when it forms. The renderer places it in the crown until it drops.
+      const dropsAt = now + FRUIT_RIPENING_MINUTES;
+      fruits.push({
+        id: `fruit_${nextId++}`, position, color: '#e28b32', nutrition: 55,
+        isAvailable: false, regrowsAt: 0,
+        fruit: { parentId: tree.id, generation: tree.life.generation + 1, dropsAt, decaysAt: dropsAt + FRUIT_DECAY_MINUTES },
+      });
+      reserves -= FRUIT_COST;
+    }
+    trees.push({ ...tree, life: { ...tree.life, age, growth, reserves } });
+  }
+
+  const waitingSeeds: PlantSeed[] = newSeeds.filter((seed) =>
+    Math.max(Math.abs(seed.x), Math.abs(seed.z)) + TREE_CANOPY_RADIUS <= fieldLimit);
+  for (const seed of ecology.seeds) {
+    if (now >= seed.expiresAt || Math.max(Math.abs(seed.x), Math.abs(seed.z)) + TREE_CANOPY_RADIUS > fieldLimit) continue;
+    const site = sample(seed.x, seed.z);
+    if (site.isWater) continue;
+    const hasSpace = trees.length < MAX_ECOLOGY_TREES && trees.every((tree) => getXZDistance(seed, tree) >= 3.6);
+    if (!hasSpace || light < 0.2 || moistureAt(site.moisture) < 0.33) {
+      waitingSeeds.push(seed);
+      continue;
+    }
+    trees.push({
+      id: `tree_descendant_${nextId++}`, x: seed.x, z: seed.z,
+      life: { growth: 0.14, reserves: 0.55, age: 0, generation: seed.generation, parentId: seed.parentId },
+    });
+    germinations++;
+  }
+
+  world.trees = trees;
+  world.plantFoods = fruits.filter((food) => food.isAvailable || trees.some((tree) => tree.id === food.fruit?.parentId));
+  world.plantEcology = {
+    nextUpdateAt: ecology.nextUpdateAt + UPDATE_MINUTES, nextId, seeds: waitingSeeds, germinations, deaths,
+  };
+}
