@@ -34,6 +34,10 @@ export type CreatureStaminaProfile = {
   restRecoveryRate: number;
 };
 
+export type FoodAppearance = 'GRASS' | 'FRUIT' | 'SEED';
+export type TasteMemory = Partial<Record<FoodAppearance, { count: number; meanGain: number; lastGain: number }>>;
+export type ForageChoice = { id: string; appearance: FoodAppearance; unfamiliar: boolean };
+
 export type KnownWaterSource = {
   sourceId: string;
   learnedBy: 'DISCOVERED' | 'SHARED';
@@ -68,6 +72,8 @@ export type CreatureState = {
   knownWaterSources?: KnownWaterSource[];
   familiarWaterSourceId?: string | null;
   targetFoodId: string | null;
+  tasteMemory?: TasteMemory;
+  lastForageChoice?: ForageChoice;
   mealTimeRemaining?: number;
   type: 'CREATURE';
   hp: number;

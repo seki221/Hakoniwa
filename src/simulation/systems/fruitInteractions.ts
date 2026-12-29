@@ -2,6 +2,7 @@ import type { CreatureState } from '../../types/creature';
 import type { PlantFood, PlantSeed } from '../../types/vegetation';
 import type { WorldState } from '../../types/world';
 import { getDeterministicUnitValue, sampleEnvironmentAt } from './environment';
+import { rememberTaste } from './foragingExperience';
 import { foodThreshold, startMeal } from './foodSeeking';
 import { URGENT_HUNGER } from './hunger';
 import { plantTime, seedAt } from './plantEcology';
@@ -12,7 +13,7 @@ const DIGESTION_MINUTES = 120;
 const SEED_SURVIVAL_FRACTION = 0.75;
 
 function eatFruit(creature: CreatureState, food: PlantFood, now: number): CreatureState {
-  const meal = startMeal(creature, food.nutrition);
+  const meal = rememberTaste(creature, startMeal(creature, food.nutrition), 'FRUIT');
   const fruit = food.fruit;
   const survives = fruit && getDeterministicUnitValue(fruit.parentX, fruit.parentZ, fruit.dropsAt) < SEED_SURVIVAL_FRACTION;
   if (!survives) return meal;

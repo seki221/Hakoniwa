@@ -1,6 +1,6 @@
 import * as THREE from 'three';
-import type { CreatureState } from '../../types/creature';
-import type { GrassBlade, PlantFood } from '../../types/vegetation';
+import type { CreatureState, FoodAppearance } from '../../types/creature';
+import type { GrassBlade, PlantFood, PlantEcology } from '../../types/vegetation';
 import type { WaterBasin, WaterSource } from '../../types/waterSource';
 import {
   type MovementContext,
@@ -11,14 +11,14 @@ import {
 } from './movement';
 import { getXZDistance } from './space';
 import { SIGHT_DISTANCE } from './perception';
+import { foragingBonuses } from './foragingExperience';
 import { MAX_SATIETY } from './hunger';
 
 export const SEEK_FOOD_SATIETY = 65;
 export const foodThreshold = (creature: CreatureState) =>
   SEEK_FOOD_SATIETY + 5 * (creature.traits?.caution ?? 0);
-const GRASS_NUTRITION = 35;
+export const GRASS_NUTRITION = 35;
 const EATING_DISTANCE = 0.9;
-const FRUIT_NUTRITION_ADVANTAGE = 4;
 const NEARBY_FRUIT_DISTANCE = 5;
 const MAX_SATIETY_TO_PICK_FRUIT = 82;
 export const MEAL_DURATION_SECONDS = 1;
@@ -31,8 +31,7 @@ export type FoodBehaviorResult = {
 type FoodTarget = {
   id: string;
   position: THREE.Vector3;
-  nutrition: number;
-  kind: 'GRASS' | 'PLANT_FOOD';
+  kind: FoodAppearance;
 };
 
 const setWandering = (creature: CreatureState): CreatureState => ({
@@ -49,19 +48,20 @@ const findNearestFood = (
   grassBlades: GrassBlade[],
   plantFoods: PlantFood[],
   hungry: boolean,
+  ecology?: PlantEcology,
 ): FoodTarget | null => {
   let nearest: FoodTarget | null = null;
   let nearestDistance = Infinity;
   const avoid = creature.avoidTarget?.id;
+  const bonus = ecology ? foragingBonuses(creature.tasteMemory, creature.hunger) : undefined;
   for (const plant of plantFoods) {
     if (!plant.isAvailable || plant.id === avoid) continue;
     if (!hungry && !canPickNearbyFruit(creature, plant)) continue;
     const distance = getXZDistance(creature.position, plant.position);
     if (distance > SIGHT_DISTANCE && !creature.knownFoodIds?.includes(plant.id)) continue;
-    const target = { id: plant.id, position: plant.position, nutrition: plant.nutrition, kind: 'PLANT_FOOD' as const };
-    if (plant.id === creature.targetFoodId) return target;
-    // In the experiment a familiar, richer food is worth a slightly longer walk.
-    const cost = distance - (plant.fruit ? FRUIT_NUTRITION_ADVANTAGE : 0);
+    const target = { id: plant.id, position: plant.position, kind: 'FRUIT' as const };
+    if (!bonus && plant.id === creature.targetFoodId) return target;
+    const cost = distance - (bonus?.FRUIT ?? 0);
     if (cost < nearestDistance) {
       nearest = target;
       nearestDistance = cost;
@@ -72,16 +72,26 @@ const findNearestFood = (
     if (!blade.isEdible || blade.id === avoid) continue;
     const distance = getXZDistance(creature.position, blade.position);
     if (distance > SIGHT_DISTANCE) continue;
-    if (distance >= nearestDistance && blade.id !== creature.targetFoodId) continue;
-    nearest = { id: blade.id, position: blade.position, nutrition: GRASS_NUTRITION, kind: 'GRASS' };
-    if (blade.id === creature.targetFoodId) return nearest;
-    nearestDistance = distance;
+    const cost = distance - (bonus?.GRASS ?? 0);
+    if (cost >= nearestDistance && (bonus || blade.id !== creature.targetFoodId)) continue;
+    nearest = { id: blade.id, position: blade.position, kind: 'GRASS' };
+    if (!bonus && blade.id === creature.targetFoodId) return nearest;
+    nearestDistance = cost;
+  }
+  if (ecology && bonus) {
+    for (const seed of ecology.seeds) {
+      const distance = getXZDistance(creature.position, seed);
+      const cost = distance - bonus.SEED;
+      if (seed.id === avoid || distance > SIGHT_DISTANCE || cost >= nearestDistance) continue;
+      nearest = { id: seed.id, kind: 'SEED', position: new THREE.Vector3(seed.x, 0, seed.z) };
+      nearestDistance = cost;
+    }
   }
   return nearest;
 };
 
 export function canPickNearbyFruit(creature: CreatureState, food: PlantFood): boolean {
-  return creature.hunger <= MAX_SATIETY_TO_PICK_FRUIT && food.isAvailable
+  return creature.tasteMemory?.FRUIT?.meanGain !== 0 && creature.hunger <= MAX_SATIETY_TO_PICK_FRUIT && food.isAvailable
     && Boolean(food.fruit && !food.fruit.carried) && food.id !== creature.avoidTarget?.id
     && getXZDistance(creature.position, food.position) <= NEARBY_FRUIT_DISTANCE;
 }
@@ -112,6 +122,7 @@ export const updateCreatureFoodBehavior = (
   fieldLimit: number,
   delta: number,
   context: MovementContext,
+  ecology?: PlantEcology,
 ): FoodBehaviorResult => {
   if (creature.state === 'EATING') {
     const mealTimeRemaining = (creature.mealTimeRemaining ?? 0) - delta;
@@ -121,7 +132,7 @@ export const updateCreatureFoodBehavior = (
   }
 
   const hungry = creature.hunger <= foodThreshold(creature);
-  const target = findNearestFood(creature, grassBlades, plantFoods, hungry);
+  const target = findNearestFood(creature, grassBlades, plantFoods, hungry, ecology);
 
   if (!target) {
     if (!hungry) return { creature: setWandering(creature), reachedFood: null };
@@ -139,6 +150,13 @@ export const updateCreatureFoodBehavior = (
     };
   }
 
+  if (ecology) {
+    const last = creature.lastForageChoice;
+    const unfamiliar = !creature.tasteMemory?.[target.kind];
+    if (last?.id !== target.id || last.appearance !== target.kind || last.unfamiliar !== unfamiliar) {
+      creature = { ...creature, lastForageChoice: { id: target.id, appearance: target.kind, unfamiliar } };
+    }
+  }
   if (getXZDistance(creature.position, target.position) <= EATING_DISTANCE) {
     return {
       creature,

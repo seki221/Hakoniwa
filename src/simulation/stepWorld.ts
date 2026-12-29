@@ -1,7 +1,8 @@
 import { ADULT_AGE, type CreatureState } from '../types/creature';
 import type { WorldState } from '../types/world';
 import { recoverRestingCreature, shouldForceRest, shouldKeepResting, updateStaminaAfterActivity } from './systems/fatigue';
-import { canPickNearbyFruit, shouldCreatureSeekFood, startMeal, updateCreatureFoodBehavior } from './systems/foodSeeking';
+import { canPickNearbyFruit, GRASS_NUTRITION, shouldCreatureSeekFood, startMeal, updateCreatureFoodBehavior } from './systems/foodSeeking';
+import { rememberTaste } from './systems/foragingExperience';
 import { dropCarriedFruit, eatCarriedFruit, takeFruit, updateFruitTransport } from './systems/fruitInteractions';
 import { consumeGrassBlade, updateGrassRegrowth } from './systems/grassLifecycle';
 import { spendMovementEnergy, updateHunger, URGENT_HUNGER } from './systems/hunger';
@@ -36,19 +37,26 @@ function seekFood(creature: CreatureState, neighbors: CreatureState[], world: St
     }
   }
   const result = updateCreatureFoodBehavior(creature, neighbors, grassBlades, plantFoods,
-    waterBasins, waterSources, world.fieldLimit ?? LEGACY_FIELD_LIMIT, delta, world);
+    waterBasins, waterSources, world.fieldLimit ?? LEGACY_FIELD_LIMIT, delta, world, world.plantEcology);
   const food = result.reachedFood;
   if (!food) return result.creature;
+  const picker = result.creature;
+  if (food.kind === 'SEED') {
+    // The animal mouths the hard seed and leaves it where it found it.
+    return rememberTaste(picker, startMeal(picker, 0), 'SEED');
+  }
   if (food.kind === 'GRASS') {
     world.grassBlades = grassBlades.map((blade) =>
       blade.id === food.id ? consumeGrassBlade(blade, growthSeconds, waterBasins) : blade);
-  } else {
-    const fruit = world.plantEcology && plantFoods.find((plant) => plant.id === food.id && plant.fruit);
-    if (fruit) return takeFruit(result.creature, fruit, world);
-    world.plantFoods = plantFoods.map((plant) =>
-      plant.id === food.id ? consumePlantFood(plant, growthSeconds, waterBasins) : plant);
+    const meal = startMeal(picker, GRASS_NUTRITION);
+    return world.plantEcology ? rememberTaste(picker, meal, 'GRASS') : meal;
   }
-  return startMeal(result.creature, food.nutrition);
+  const plant = plantFoods.find(({ id }) => id === food.id);
+  if (!plant) return picker;
+  if (world.plantEcology && plant.fruit) return takeFruit(picker, plant, world);
+  world.plantFoods = plantFoods.map((item) =>
+    item === plant ? consumePlantFood(item, growthSeconds, waterBasins) : item);
+  return startMeal(picker, plant.nutrition);
 }
 
 function act(

@@ -52,6 +52,7 @@ try {
     }],
   });
 
+  randomState = 42;
   let consumed = stepWorld(fruitFixture(35), 0.1).world;
   assert.equal(consumed.creatures[0].state, 'EATING');
   assert.deepEqual(consumed.plantFoods, []);
@@ -59,7 +60,7 @@ try {
   for (let i = 0; i < 122; i++) consumed = stepWorld(consumed, 0.1).world;
   const released = consumed.plantEcology.seeds.find((seed) => seed.id === 'ripe-fruit');
   assert.equal(released?.route, 'EATEN');
-  assert.ok(released.x > 5, 'ingested seed is released along the walking route');
+  assert.ok(Math.hypot(released.x, released.z) > 5, 'ingested seed is released along the walking route');
   assert.equal(consumed.creatures[0].gutSeeds.length, 0);
   consumed = { ...consumed, creatures: [] };
   for (let i = 0; i < 40; i++) consumed = stepWorld(consumed, 0.1).world;
@@ -80,6 +81,61 @@ try {
   const carriedSite = carrying.plantEcology.germinationSites.find((site) => site.id === 'ripe-fruit');
   assert.equal(carriedSite?.route, 'CARRIED');
   assert.ok(carriedSite.distanceFromParent > 5);
+
+  // Use identical bodies, hunger, location and a fresh pair of targets. Only personal meal history differs.
+  const grassAt = (x, id) => ({ ...initial.grassBlades[0], id, position: new Vector(x, 0, 0) });
+  const training = fruitFixture(30);
+  const grassMeal = stepWorld({ ...training, plantFoods: [], grassBlades: [grassAt(0, 'first-grass')] }, 0.1).world.creatures[0];
+  const fruitMeal = stepWorld(training, 0.1).world.creatures[0];
+  for (const [memory, kind, gain] of [[grassMeal.tasteMemory, 'GRASS', 35], [fruitMeal.tasteMemory, 'FRUIT', 55]]) {
+    assert.deepEqual(Object.keys(memory), [kind]);
+    assert.equal(memory[kind].count, 1);
+    assert.ok(Math.abs(memory[kind].meanGain - gain) < 1e-8);
+  }
+  const choiceWorld = {
+    ...training, grassBlades: [grassAt(-2, 'new-grass')],
+    plantFoods: [{ ...training.plantFoods[0], id: 'new-fruit', position: new Vector(2, 0, 0) }],
+  };
+  const nextChoice = (memory) => stepWorld({
+    ...choiceWorld, creatures: [{ ...training.creatures[0], tasteMemory: memory }],
+  }, 0.1).world.creatures[0];
+  const afterGrass = nextChoice(grassMeal.tasteMemory);
+  const afterFruit = nextChoice(fruitMeal.tasteMemory);
+  assert.equal(afterGrass.targetFoodId, 'new-grass');
+  assert.equal(afterFruit.targetFoodId, 'new-fruit');
+  assert.equal(afterGrass.lastForageChoice.unfamiliar, false);
+  assert.equal(afterFruit.lastForageChoice.unfamiliar, false);
+  assert.equal(nextChoice(undefined).tasteMemory, undefined, 'seeing both targets does not teach their effects');
+  // An identical-looking fruit can give a different payoff. Nutrition is only observed after ingestion.
+  const emptyFruit = { ...training.plantFoods[0], nutrition: 0 };
+  const failedFruit = stepWorld({ ...training, plantFoods: [emptyFruit] }, 0.1).world.creatures[0];
+  assert.equal(failedFruit.tasteMemory.FRUIT.lastGain, 0);
+  assert.equal(nextChoice(failedFruit.tasteMemory).targetFoodId, 'new-grass');
+  const repeated = stepWorld({
+    ...training, plantFoods: [emptyFruit], creatures: [{ ...training.creatures[0], tasteMemory: fruitMeal.tasteMemory }],
+  }, 0.1).world.creatures[0];
+  assert.equal(repeated.tasteMemory.FRUIT.count, 2);
+  assert.ok(Math.abs(repeated.tasteMemory.FRUIT.meanGain - 27.5) < 1e-8);
+  const hardSeed = { ...fruitLife, id: 'loose-seed', x: 0, z: 0, expiresAt: 200, route: 'FALLEN' };
+  const seedWorld = {
+    ...choiceWorld, plantEcology: { ...choiceWorld.plantEcology, seeds: [hardSeed] },
+  };
+  const seedTrial = stepWorld(seedWorld, 0.1).world;
+  const seedTaster = seedTrial.creatures[0];
+  assert.equal(seedTaster.lastForageChoice.appearance, 'SEED', 'nearest unfamiliar object is tried');
+  assert.deepEqual(seedTaster.tasteMemory.SEED, { count: 1, meanGain: 0, lastGain: 0 });
+  assert.equal(seedTrial.plantEcology.seeds.length, 1);
+  const retry = stepWorld({
+    ...seedWorld, creatures: [{ ...training.creatures[0], tasteMemory: seedTaster.tasteMemory }],
+  }, 0.1).world.creatures[0];
+  assert.notEqual(retry.lastForageChoice.appearance, 'SEED');
+  let heldMeal = stepWorld(fruitFixture(60), 0.1).world;
+  assert.ok(heldMeal.creatures[0].carriedFruit);
+  assert.equal(heldMeal.creatures[0].tasteMemory, undefined, 'pickup alone is not a meal');
+  for (let i = 0; i < 90; i++) heldMeal = stepWorld(heldMeal, 0.1).world;
+  assert.equal(heldMeal.creatures[0].tasteMemory.FRUIT.count, 1);
+  assert.ok(heldMeal.creatures[0].tasteMemory.FRUIT.meanGain < 55, 'memory measures actual satiety gain at the cap');
+  console.log('Matched food choice:', afterGrass.targetFoodId, '/', afterFruit.targetFoodId, '; hard seed gain: 0');
 
   const legacy = createInitialWorld();
   const upgradedLegacy = stepWorld({ ...legacy, trees: undefined, restAreas: undefined, resources: undefined }, 0.1).world;

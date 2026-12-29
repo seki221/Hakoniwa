@@ -11,6 +11,7 @@ import { getTerrainHeightAtPosition } from '../simulation/systems/environment';
 import type { WaterBasin } from '../types/waterSource';
 import { getCreatureLifeStage, getCreatureScale } from '../simulation/systems/lifeCycle';
 import { getShelters, getShelterPosition, SHELTER_CAPACITY } from '../simulation/systems/rainShelter';
+import { FOOD_LABELS } from '../simulation/systems/foragingExperience';
 import { foodThreshold } from '../simulation/systems/foodSeeking';
 import { waterThreshold } from '../simulation/systems/waterSeeking';
 import { getXZDistance } from '../simulation/systems/space';
@@ -84,6 +85,17 @@ export const CreatureInspectorPanel = memo(function CreatureInspectorPanel({
         <StatusMeter label="満腹度" value={c.hunger} />
         <StatusMeter label="渇き" value={c.thirst} warning />
         <div className="creature-reason"><strong>行動の読み取り（状態から推定）</strong><p>{describeCreatureBehavior(c)}</p></div>
+        {snapshot.world.plantEcology && <div className="creature-reason">
+          <strong>採食の経験</strong>
+          {c.lastForageChoice && <p>直近に選んだもの：{FOOD_LABELS[c.lastForageChoice.appearance]}
+            （{c.lastForageChoice.unfamiliar ? '選んだ時点で未経験' : '食べた経験あり'}）</p>}
+          {(['GRASS', 'FRUIT', 'SEED'] as const).map((kind) => {
+            const taste = c.tasteMemory?.[kind];
+            return <p key={kind}>{FOOD_LABELS[kind]} · {taste
+              ? `${taste.count}回、満腹度は直近 +${taste.lastGain.toFixed(1)}、平均 +${taste.meanGain.toFixed(1)}`
+              : '未経験'}</p>;
+          })}
+        </div>}
         <details className="observation-disclosure">
           <summary>行動履歴 <span>直近 {record.history.length} 件</span></summary>
           <ol className="activity-history">
@@ -116,7 +128,7 @@ export const CreatureInspectorPanel = memo(function CreatureInspectorPanel({
             </>}
             <dt>水を探す目安</dt><dd>渇き {waterThreshold(c).toFixed(1)} 以上</dd>
             <dt>食料を探す目安</dt><dd>満腹度 {foodThreshold(c).toFixed(1)} 以下</dd>
-            <dt>覚えている食料</dt><dd>{c.knownFoodIds?.length ?? 0}か所</dd>
+            <dt>{snapshot.world.plantEcology ? '覚えている木の実の場所' : '覚えている食料'}</dt><dd>{c.knownFoodIds?.length ?? 0}か所</dd>
             <dt>覚えている木</dt><dd>{c.knownTreeIds?.join(' / ') || 'なし'}</dd>
             <dt>覚えている巣</dt><dd>{c.knownHomeIds?.join(' / ') || 'なし'}</dd>
           </dl>

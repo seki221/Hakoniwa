@@ -7,6 +7,7 @@ import { isInRestArea } from './systems/restAreas';
 import { getXZDistance } from './systems/space';
 import { getShelterPosition, getShelterSlotStatus, SHELTER_CAPACITY } from './systems/rainShelter';
 import { shouldForceRest, shouldKeepResting } from './systems/fatigue';
+import { FOOD_LABELS } from './systems/foragingExperience';
 import { foodThreshold } from './systems/foodSeeking';
 import type { CreatureDeath, CreatureDeathCause } from './systems/lifeCycle';
 import { getDrinkableWaterTargets } from './systems/waterKnowledge';
@@ -98,6 +99,14 @@ function recordActivity(previous: ObservedCreature, creature: CreatureState, wor
     history = [{ time, text }, ...history.slice(0, 19)];
   };
   if (before.homeid !== creature.homeid && creature.homeid) log(`巣を変更 · ${creature.homeid}`);
+  if (before.tasteMemory !== creature.tasteMemory) {
+    for (const kind of ['GRASS', 'FRUIT', 'SEED'] as const) {
+      const taste = creature.tasteMemory?.[kind];
+      if (taste && taste !== before.tasteMemory?.[kind]) {
+        log(`${FOOD_LABELS[kind]}を${taste.count === 1 ? '初めて試した' : '口にした'} · 満腹度 +${taste.lastGain.toFixed(1)}`);
+      }
+    }
+  }
   if (before.cargo !== creature.cargo) {
     if (creature.cargo) log(`${RESOURCE_LABELS[creature.cargo]}を拾った`);
     else if (before.cargo) log(`${RESOURCE_LABELS[before.cargo]}の運搬を終了`);
@@ -254,6 +263,12 @@ export function describeCreatureBehavior(creature: CreatureState): string {
       : '覚えている水場へ向かっています。';
   }
   if (creature.state === 'EATING') return '食事のためにその場に留まっています。';
+  if (creature.state === 'HEADING_TO_FOOD' && creature.lastForageChoice) {
+    const choice = creature.lastForageChoice;
+    return choice.unfamiliar
+      ? `まだ口にしたことがない${FOOD_LABELS[choice.appearance]}に向かっています。`
+      : `以前口にした経験のある${FOOD_LABELS[choice.appearance]}に向かっています。`;
+  }
   if (creature.state === 'HEADING_TO_FOOD') return '空腹のため、食べられる場所に向かっています。';
   if (creature.thirst >= waterThreshold(creature)) {
     return '向かえる水場が見つからないため、周囲を探索しています。';
