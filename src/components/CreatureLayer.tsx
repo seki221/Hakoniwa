@@ -3,6 +3,7 @@ import type { RestArea } from '../types/restArea';
 import { getRestAppearance } from '../simulation/observation';
 import { CREATURE_RADIUS } from '../simulation/systems/space';
 import { getCreatureScale } from '../simulation/systems/lifeCycle';
+import { ResourceModel } from './SettlementLayer';
 
 type CreatureLayerProps = {
   creatures: CreatureState[];
@@ -47,6 +48,11 @@ export default function CreatureLayer({ creatures, restAreas, onHover, onSelect 
           onClick={(event) => { event.stopPropagation(); onSelect(creature.id); }}>
           <sphereGeometry args={[CREATURE_RADIUS]} />
           <meshStandardMaterial color={getCreatureColor(creature, restAreas)} />
+          {creature.cargo && (
+            <group position={[0, CREATURE_RADIUS - 0.04, 0]} scale={0.7}>
+              <ResourceModel kind={creature.cargo} />
+            </group>
+          )}
         </mesh>
       ))}
     </group>

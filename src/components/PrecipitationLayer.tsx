@@ -2,12 +2,14 @@ import { useFrame } from '@react-three/fiber';
 import { useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import { getDeterministicUnitValue, getTerrainHeightAtPosition } from '../simulation/systems/environment';
-import { MAX_TREES, TREE_CANOPY_RADIUS, TREE_CROWN_HEIGHT } from '../simulation/systems/rainShelter';
+import { getShelters, MAX_TREES, ROOF_HEIGHT, TREE_CANOPY_RADIUS, TREE_CROWN_HEIGHT } from '../simulation/systems/rainShelter';
+import { MAX_REST_AREAS } from '../simulation/systems/restAreas';
 import type { WorldState } from '../types/world';
 import { CLOUD_BASE_HEIGHT } from '../scene/weatherScenery';
 
 const NEAR_PARTICLES = 1800;
 const FAR_PARTICLES = 6200;
+const MAX_CANOPIES = MAX_TREES + MAX_REST_AREAS;
 const WIND_SPEED = { CALM: 0.2, BREEZE: 1.1, GALE: 4.5, STORM: 7 };
 
 const vertexShader = /* glsl */ `
@@ -20,7 +22,7 @@ const vertexShader = /* glsl */ `
   uniform float uSnow;
   uniform float uNear;
   uniform float uCloudBase;
-  uniform vec3 uCanopies[${MAX_TREES}];
+  uniform vec3 uCanopies[${MAX_CANOPIES}];
   uniform int uCanopyCount;
   varying float vOpacity;
   varying vec2 vDirection;
@@ -56,7 +58,7 @@ const vertexShader = /* glsl */ `
     float nearFade = smoothstep(1.5, 5.0, distance) * (1.0 - smoothstep(20.0, 35.0, distance));
     float farFade = smoothstep(9.0, 26.0, distance) * (1.0 - smoothstep(150.0, 285.0, distance));
     float belowCloud = 1.0 - smoothstep(uCloudBase - 6.0, uCloudBase, world.y);
-    for (int i = 0; i < ${MAX_TREES}; i++) {
+    for (int i = 0; i < ${MAX_CANOPIES}; i++) {
       if (i >= uCanopyCount) break;
       vec3 canopy = uCanopies[i];
       float timeBelow = (canopy.y - world.y) / max(0.1, -uVelocity.y);
@@ -89,9 +91,9 @@ const fragmentShader = /* glsl */ `
   }
 `;
 
-type PrecipitationProps = Pick<WorldState, 'weather' | 'trees' | 'waterBasins'>;
+type PrecipitationProps = Pick<WorldState, 'weather' | 'trees' | 'waterBasins' | 'restAreas'>;
 
-function PrecipitationField({ weather, trees, waterBasins, near }: PrecipitationProps & { near: boolean }) {
+function PrecipitationField({ weather, trees, restAreas, waterBasins, near }: PrecipitationProps & { near: boolean }) {
   const material = useRef<THREE.ShaderMaterial>(null);
   const capacity = near ? NEAR_PARTICLES : FAR_PARTICLES;
   const snow = weather.condition === 'SNOW';
@@ -109,12 +111,14 @@ function PrecipitationField({ weather, trees, waterBasins, near }: Precipitation
     return { positions, variations };
   }, [capacity, near]);
 
-  const canopies = useMemo(() => Array.from({ length: MAX_TREES }, (_, index) => {
-    const tree = trees?.[index];
-    if (!tree) return new THREE.Vector3();
-    return new THREE.Vector3(tree.x,
-      getTerrainHeightAtPosition(tree.x, tree.z, waterBasins) + TREE_CROWN_HEIGHT, tree.z);
-  }), [trees, waterBasins]);
+  const shelters = useMemo(() => getShelters(trees ?? [], restAreas ?? []), [trees, restAreas]);
+  const canopies = useMemo(() => Array.from({ length: MAX_CANOPIES }, (_, index) => {
+    const shelter = shelters[index];
+    if (!shelter) return new THREE.Vector3();
+    const { x, z } = shelter;
+    const height = shelter.id.startsWith('roof_') ? ROOF_HEIGHT : TREE_CROWN_HEIGHT;
+    return new THREE.Vector3(x, getTerrainHeightAtPosition(x, z, waterBasins) + height, z);
+  }), [shelters, waterBasins]);
 
   const uniforms = useMemo(() => ({
     uSpan: { value: near ? new THREE.Vector3(58, 56, 58) : new THREE.Vector3(360, CLOUD_BASE_HEIGHT + 4, 360) },
@@ -126,9 +130,9 @@ function PrecipitationField({ weather, trees, waterBasins, near }: Precipitation
     uNear: { value: Number(near) },
     uCloudBase: { value: CLOUD_BASE_HEIGHT },
     uCanopies: { value: canopies },
-    uCanopyCount: { value: snow ? 0 : (trees?.length ?? 0) },
+    uCanopyCount: { value: snow ? 0 : shelters.length },
     uColor: { value: new THREE.Color(snow ? '#f6faff' : '#d4e5f2') },
-  }), [canopies, near, snow, trees]);
+  }), [canopies, near, snow, shelters.length]);
 
   useFrame(({ camera, gl }, delta) => {
     if (!material.current) return;
@@ -161,13 +165,14 @@ function PrecipitationField({ weather, trees, waterBasins, near }: Precipitation
   );
 }
 
-export default function PrecipitationLayer({ weather, trees, waterBasins }: PrecipitationProps) {
+export default function PrecipitationLayer(props: PrecipitationProps) {
+  const { weather } = props;
   if (weather.condition !== 'RAIN' && weather.condition !== 'SNOW') return null;
 
   return (
     <>
-      <PrecipitationField key={`${weather.condition}-far`} weather={weather} trees={trees} waterBasins={waterBasins} near={false} />
-      <PrecipitationField key={`${weather.condition}-near`} weather={weather} trees={trees} waterBasins={waterBasins} near />
+      <PrecipitationField key={`${weather.condition}-far`} {...props} near={false} />
+      <PrecipitationField key={`${weather.condition}-near`} {...props} near />
     </>
   );
 }
