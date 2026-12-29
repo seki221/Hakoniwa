@@ -32,7 +32,7 @@ export function EventList({ events }: { events: ObservationEvent[] }) {
             {event.kind === 'DEATH' && (
               <>
                 <span>死因: {event.causes?.map((cause) => DEATH_CAUSE_LABELS[cause]).join('・') ?? '未記録'}</span>
-                <span>{event.causes ? '死亡時' : '最終観察時'}の行動: {BEHAVIOR_LABELS[creature.state]}</span>
+                <span>{event.causes ? '死亡時' : '最終観察時'}の行動: <BehaviorLabel creature={creature} /></span>
                 <span>渇き {creature.thirst.toFixed(1)} · 満腹度 {creature.hunger.toFixed(1)}</span>
                 <span>スタミナ {creature.stamina.toFixed(1)} / {creature.staminaProfile.maxStamina}</span>
                 <span>年齢 / 寿命 {creature.age.toFixed(1)} / {creature.lifeExpectancy.toFixed(1)} 実秒</span>
@@ -85,6 +85,7 @@ export default function ObservationHud({ observer, status, errorMessage, onSelec
         <strong>{WEATHER_LABELS[world.weather.condition]}</strong>
         <span>次の切替まで {Math.max(0, Math.ceil(world.weather.remainingMinutes))} ゲーム分</span>
         <span>降水量 {world.weather.precipitation.toFixed(2)} · {world.weather.temperature}℃ · 湿度 {Math.round(world.weather.humidity * 100)}%</span>
+        <span>土壌水分 {Math.round((world.soilMoisture ?? 0.5) * 100)}%</span>
       </div>
       <ConnectionOverlay status={status} errorMessage={errorMessage} />
       {window.location.hostname.endsWith('.vercel.app') && window.location.origin !== new URL(PRODUCTION_URL).origin && (

@@ -1,13 +1,18 @@
-import { memo, useSyncExternalStore } from 'react';
-import { Html } from '@react-three/drei';
+import { memo, useMemo, useSyncExternalStore } from 'react';
+import { Html, Line } from '@react-three/drei';
 import { Vector3 } from 'three';
 import type { CalculatePosition } from '@react-three/drei/web/Html';
 import type { CreatureState } from '../types/creature';
 import {
-  countKnownDrinkableWaterSources, describeCreatureBehavior, getShelterUsage, type InspectionSelection, type WorldObserver,
+  countKnownDrinkableWaterSources, describeCreatureBehavior, formatWorldTime, getShelterUsage, RESOURCE_LABELS,
+  type InspectionSelection, type ObservedCreature, type WorldObserver,
 } from '../simulation/observation';
+import { getTerrainHeightAtPosition } from '../simulation/systems/environment';
+import type { WaterBasin } from '../types/waterSource';
 import { getCreatureLifeStage, getCreatureScale } from '../simulation/systems/lifeCycle';
-import { getShelterPosition, SHELTER_CAPACITY } from '../simulation/systems/rainShelter';
+import { getShelters, getShelterPosition, SHELTER_CAPACITY } from '../simulation/systems/rainShelter';
+import { foodThreshold } from '../simulation/systems/foodSeeking';
+import { waterThreshold } from '../simulation/systems/waterSeeking';
 import { getXZDistance } from '../simulation/systems/space';
 import { isInRestArea } from '../simulation/systems/restAreas';
 import { BehaviorLabel, EventList } from './ObservationHud';
@@ -41,10 +46,11 @@ export const CreatureInspectorPanel = memo(function CreatureInspectorPanel({
   if (!record) return null;
   const c = record.creature;
   const home = snapshot.world.restAreas?.find(({ id }) => id === c.homeid);
-  const tree = snapshot.world.trees?.find(({ id }) => id === c.rainShelter?.treeId);
-  const usage = active && tree ? getShelterUsage(tree, snapshot.world.creatures) : undefined;
-  const shelterDistance = tree && c.rainShelter && c.state === 'HEADING_TO_SHELTER'
-    ? getXZDistance(c.position, getShelterPosition(tree, c.rainShelter.slot))
+  const shelter = c.rainShelter && getShelters(snapshot.world.trees ?? [], snapshot.world.restAreas ?? [])
+    .find(({ id }) => id === c.rainShelter?.treeId);
+  const usage = active && shelter ? getShelterUsage(shelter, snapshot.world.creatures) : undefined;
+  const shelterDistance = shelter && c.rainShelter && c.state === 'HEADING_TO_SHELTER'
+    ? getXZDistance(c.position, getShelterPosition(shelter, c.rainShelter.slot))
     : undefined;
   const knownWaterSources = c.knownWaterSources ?? [];
   const relatedEvents = snapshot.events.filter((event) =>
@@ -77,16 +83,42 @@ export const CreatureInspectorPanel = memo(function CreatureInspectorPanel({
         <StatusMeter label="スタミナ" value={c.stamina} max={c.staminaProfile.maxStamina} />
         <StatusMeter label="満腹度" value={c.hunger} />
         <StatusMeter label="渇き" value={c.thirst} warning />
-        <p className="observation-note">満腹度は低いほど空腹、渇きは高いほど脱水。HPは現状、移動速度に未接続です。</p>
         <div className="creature-reason"><strong>行動の読み取り（状態から推定）</strong><p>{describeCreatureBehavior(c)}</p></div>
+        <details className="observation-disclosure">
+          <summary>行動履歴 <span>直近 {record.history.length} 件</span></summary>
+          <ol className="activity-history">
+            {record.history.map(({ time, text }) => (
+              <li key={`${time.tick}-${text}`}><time>{formatWorldTime(time)}</time><span>{text}</span></li>
+            ))}
+          </ol>
+        </details>
         <dl className="creature-properties">
           <dt>水場の目標</dt><dd>{c.targetWaterSourceId ?? 'なし'}</dd>
           <dt>食料の目標</dt><dd>{c.targetFoodId ?? 'なし'}</dd>
-          {tree && <><dt>雨宿り先</dt><dd>{tree.id}{shelterDistance !== undefined && ` · 残り ${shelterDistance.toFixed(2)} 単位`}</dd></>}
+          {shelter && <><dt>雨宿り先</dt><dd>{shelter.id}{shelterDistance !== undefined && ` · 残り ${shelterDistance.toFixed(2)} 単位`}</dd></>}
+          {c.cargo && <><dt>持ち物</dt><dd>{RESOURCE_LABELS[c.cargo]}</dd></>}
+          {c.targetResourceId && <><dt>採集先</dt><dd>{c.targetResourceId}</dd></>}
+          {c.followingParentId && <><dt>追っている親</dt><dd>{c.followingParentId}</dd></>}
+          {c.movingToHomeId && <><dt>移住先</dt><dd>{c.movingToHomeId}</dd></>}
+          {c.avoidTarget && <><dt>一時的に避ける目標</dt><dd>{c.avoidTarget.id} · あと{Math.ceil(c.avoidTarget.remaining)}秒</dd></>}
           <dt>移動速度</dt><dd>{c.velocity.length().toFixed(2)} 単位/実秒</dd>
           <dt>休息開始 / 終了</dt><dd>{(c.staminaProfile.maxStamina * c.staminaProfile.forcedRestRatio).toFixed(1)} / {(c.staminaProfile.maxStamina * c.staminaProfile.restedRatio).toFixed(1)}</dd>
           <dt>年齢 / 寿命</dt><dd>{c.age.toFixed(0)} / {c.lifeExpectancy.toFixed(0)} 実秒</dd>
         </dl>
+        <details className="observation-disclosure"><summary>性格と記憶</summary>
+          <dl className="creature-properties">
+            {c.traits && <>
+              <dt>好奇心</dt><dd>{Math.round(c.traits.curiosity * 100)} / 100</dd>
+              <dt>慎重さ</dt><dd>{Math.round(c.traits.caution * 100)} / 100</dd>
+              <dt>社交性</dt><dd>{Math.round(c.traits.sociability * 100)} / 100</dd>
+            </>}
+            <dt>水を探す目安</dt><dd>渇き {waterThreshold(c).toFixed(1)} 以上</dd>
+            <dt>食料を探す目安</dt><dd>満腹度 {foodThreshold(c).toFixed(1)} 以下</dd>
+            <dt>覚えている食料</dt><dd>{c.knownFoodIds?.length ?? 0}か所</dd>
+            <dt>覚えている木</dt><dd>{c.knownTreeIds?.join(' / ') || 'なし'}</dd>
+            <dt>覚えている巣</dt><dd>{c.knownHomeIds?.join(' / ') || 'なし'}</dd>
+          </dl>
+        </details>
         <details className="observation-disclosure"><summary>所属・家族・住居</summary>
           <dl className="creature-properties">
             <dt>種別 / 所属</dt><dd>{c.type} / {c.affiliation}</dd>
@@ -94,7 +126,12 @@ export const CreatureInspectorPanel = memo(function CreatureInspectorPanel({
             <dt>親ID</dt><dd>{c.parentIds.join(' / ') || 'なし（初期個体）'}</dd>
             <dt>パートナー</dt><dd>{c.partnerId ?? 'なし'}</dd>
             <dt>集落</dt><dd>{c.settlementid}</dd>
-            <dt>巣</dt><dd>{home ? `${home.id} (${home.x}, ${home.z})` : '未割り当て'}</dd>
+            <dt>巣</dt><dd>{home ? `${home.id} (${home.x.toFixed(1)}, ${home.z.toFixed(1)})` : '未割り当て'}</dd>
+            {active && home && <>
+              <dt>同じ巣の個体</dt><dd>{snapshot.creatures.filter(({ creature }) => creature.homeid === home.id).length}匹</dd>
+              <dt>備蓄</dt><dd>食料 {home.stock?.FOOD ?? 0} · 枝 {home.stock?.BRANCH ?? 0} · 木材 {home.stock?.WOOD ?? 0} · 石 {home.stock?.STONE ?? 0}</dd>
+              <dt>屋根</dt><dd>{home.roof ? '完成' : home.buildProgress ? `建築中 ${Math.floor(home.buildProgress * 100)}%` : 'なし'}</dd>
+            </>}
             {home && c.state === 'RESTING' && isInRestArea(c, home) && (
               <div className="creature-properties__pair"><dt>現在地</dt><dd>巣で休息中</dd></div>
             )}
@@ -116,6 +153,7 @@ export const CreatureInspectorPanel = memo(function CreatureInspectorPanel({
           ) : <p className="observation-note">覚えている水場はありません。</p>}
         </details>
         <details className="observation-disclosure"><summary>移動・疲労の内部値</summary>
+          <p className="observation-note">満腹度は低いほど空腹、渇きは高いほど脱水。HPは現状、移動速度に未接続です。</p>
           <dl className="creature-properties">
             <dt>状態</dt><dd>{c.state}</dd>
             <dt>位置 X, Y, Z</dt><dd>{vector(c.position)}</dd>
@@ -128,6 +166,18 @@ export const CreatureInspectorPanel = memo(function CreatureInspectorPanel({
         <details className="observation-disclosure"><summary>この個体と子の出生・死亡</summary><EventList events={relatedEvents} /></details>
       </div>
     </section>
+  );
+});
+
+const MovementTrail = memo(function MovementTrail({ trail, waterBasins }: {
+  trail: ObservedCreature['trail']; waterBasins: WaterBasin[];
+}) {
+  const points = useMemo(() => trail.map(({ x, z }) =>
+    new Vector3(x, getTerrainHeightAtPosition(x, z, waterBasins) + 0.08, z)), [trail, waterBasins]);
+  if (points.length < 2) return null;
+  return (
+    <Line points={points} color="#ffe4a3" lineWidth={2.5} dashed dashSize={0.32} gapSize={0.12}
+      transparent opacity={0.86} depthWrite={false} raycast={() => null} />
   );
 });
 
@@ -154,6 +204,8 @@ export default function CreatureInspector({ creatures, ...props }: InspectorProp
   const live = creatures.find((creature) => props.observer.getKey(creature.id) === props.selection.key);
   const creature = live ?? record.creature;
   return (
+    <>
+    <MovementTrail trail={record.trail} waterBasins={snapshot.world.waterBasins} />
     <group position={creature.position}>
       {live && <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -0.5 * getCreatureScale(creature), 0]} raycast={() => null}>
         <ringGeometry args={[0.72 * getCreatureScale(creature), 0.79 * getCreatureScale(creature), 32]} />
@@ -166,5 +218,6 @@ export default function CreatureInspector({ creatures, ...props }: InspectorProp
         </Html>
       )}
     </group>
+    </>
   );
 }

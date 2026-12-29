@@ -2,13 +2,19 @@ import type { CreatureBehaviorState, CreatureState } from '../types/creature';
 import type { WorldState } from '../types/world';
 import type { WorldTime } from '../types/WorldTime';
 import type { Tree } from '../types/vegetation';
+import type { ResourceKind } from '../types/restArea';
 import { isInRestArea } from './systems/restAreas';
+import { getXZDistance } from './systems/space';
 import { getShelterPosition, getShelterSlotStatus, SHELTER_CAPACITY } from './systems/rainShelter';
 import { shouldForceRest, shouldKeepResting } from './systems/fatigue';
-import { SEEK_FOOD_SATIETY } from './systems/foodSeeking';
+import { foodThreshold } from './systems/foodSeeking';
 import type { CreatureDeath, CreatureDeathCause } from './systems/lifeCycle';
 import { getDrinkableWaterTargets } from './systems/waterKnowledge';
-import { SEEK_WATER_THIRST } from './systems/waterSeeking';
+import { waterThreshold } from './systems/waterSeeking';
+
+export const RESOURCE_LABELS: Record<ResourceKind, string> = {
+  BRANCH: '枝', WOOD: '木材', STONE: '石', FOOD: '食料',
+};
 
 export const BEHAVIOR_LABELS: Record<CreatureBehaviorState, string> = {
   WANDERING: '散策',
@@ -20,14 +26,22 @@ export const BEHAVIOR_LABELS: Record<CreatureBehaviorState, string> = {
   RESTING: '休息',
   HEADING_TO_SHELTER: '雨宿り先へ移動',
   SHELTERING: '木の下で雨宿り',
+  GATHERING: '採集',
+  HAULING: '巣へ運搬',
+  BUILDING: '屋根づくり',
+  MOVING_HOME: '移住中',
+  FOLLOWING_PARENT: '親を追う',
 };
 
 const shelter = { label: BEHAVIOR_LABELS.SHELTERING, color: '#55daca' };
+const roofShelter = { ...shelter, label: '屋根の下で雨宿り' };
 const homeRest = { label: '巣で休息', color: '#f0c174' };
 const otherRest = { label: BEHAVIOR_LABELS.RESTING, color: '#7c8794' };
 
 export function getRestAppearance(creature: CreatureState, areas: WorldState['restAreas']) {
-  if (creature.state === 'SHELTERING') return shelter;
+  if (creature.state === 'SHELTERING') {
+    return creature.rainShelter?.treeId.startsWith('roof_') ? roofShelter : shelter;
+  }
   if (creature.state !== 'RESTING') return undefined;
   const home = areas?.find((area) => area.id === creature.homeid);
   return home && isInRestArea(creature, home) ? homeRest : otherRest;
@@ -51,7 +65,68 @@ export const DEATH_CAUSE_LABELS: Record<CreatureDeathCause, string> = {
 export const formatWorldTime = (time: WorldTime): string =>
   `${time.day + 1}日目 ${String(time.hour).padStart(2, '0')}:${String(time.minute).padStart(2, '0')}`;
 
-export type ObservedCreature = { key: string; creature: CreatureState };
+export type ObservedCreature = {
+  key: string;
+  creature: CreatureState;
+  history: { time: WorldTime; text: string }[];
+  trail: { x: number; z: number }[];
+};
+
+function activityTarget(creature: CreatureState) {
+  switch (creature.state) {
+    case 'HAULING':
+    case 'RETURNING_TO_REST_AREA':
+    case 'BUILDING': return creature.homeid;
+    case 'GATHERING': return creature.targetResourceId;
+    case 'MOVING_HOME': return creature.movingToHomeId;
+    case 'FOLLOWING_PARENT': return creature.followingParentId;
+    default: return creature.targetWaterSourceId ?? creature.targetFoodId ?? creature.rainShelter?.treeId;
+  }
+}
+
+function describeAction(creature: CreatureState, world: WorldState) {
+  const label = getRestAppearance(creature, world.restAreas)?.label ?? BEHAVIOR_LABELS[creature.state];
+  const target = activityTarget(creature);
+  return target ? `${label} · ${target}` : label;
+}
+
+function recordActivity(previous: ObservedCreature, creature: CreatureState, world: WorldState): ObservedCreature {
+  const before = previous.creature;
+  const { time } = world;
+  let { history, trail } = previous;
+  const log = (text: string) => {
+    history = [{ time, text }, ...history.slice(0, 19)];
+  };
+  if (before.homeid !== creature.homeid && creature.homeid) log(`巣を変更 · ${creature.homeid}`);
+  if (before.cargo !== creature.cargo) {
+    if (creature.cargo) log(`${RESOURCE_LABELS[creature.cargo]}を拾った`);
+    else if (before.cargo) log(`${RESOURCE_LABELS[before.cargo]}の運搬を終了`);
+  }
+  if (creature.avoidTarget && creature.avoidTarget.id !== before.avoidTarget?.id) {
+    log(`一時的に迂回 · ${creature.avoidTarget.id}`);
+  }
+  if (before.knownTreeIds !== creature.knownTreeIds) {
+    for (const id of creature.knownTreeIds ?? []) {
+      if (!before.knownTreeIds?.includes(id)) log(`雨宿り先を記憶 · ${id}`);
+    }
+  }
+  if (before.knownWaterSources !== creature.knownWaterSources) {
+    for (const entry of creature.knownWaterSources ?? []) {
+      if (before.knownWaterSources?.some(({ sourceId }) => sourceId === entry.sourceId)) continue;
+      log(`${entry.learnedBy === 'DISCOVERED' ? '水場を発見' : '水場を教わった'} · ${entry.sourceId}`);
+    }
+  }
+  if (before.state !== creature.state || activityTarget(before) !== activityTarget(creature)) {
+    log(describeAction(creature, world));
+  }
+  // Sample by distance so a long stop preserves the path into the resting place.
+  const { x, z } = creature.position;
+  if (getXZDistance(creature.position, trail[trail.length - 1]) >= 0.25) {
+    trail = [...trail.slice(-119), { x, z }];
+  }
+  return { key: previous.key, creature, history, trail };
+}
+
 export type ObservationEvent = {
   id: number;
   time: WorldTime;
@@ -75,11 +150,13 @@ export function createWorldObserver(initialWorld: WorldState) {
   let events: ObservationEvent[] = [];
   const active = new Map<string, ObservedCreature>();
   const listeners = new Set<() => void>();
-  const observe = (creature: CreatureState): ObservedCreature => ({
+  const observe = (creature: CreatureState, world: WorldState): ObservedCreature => ({
     key: `${creature.id}:${++serial}`,
     creature,
+    history: [{ time: world.time, text: describeAction(creature, world) }],
+    trail: [{ x: creature.position.x, z: creature.position.z }],
   });
-  initialWorld.creatures.forEach((creature) => active.set(creature.id, observe(creature)));
+  initialWorld.creatures.forEach((creature) => active.set(creature.id, observe(creature, initialWorld)));
   let lastPublishedAt = initialWorld.time.elapsedSeconds;
   let snapshot: ObservationSnapshot = {
     world: initialWorld, creatures: [...active.values()], events,
@@ -102,7 +179,7 @@ export function createWorldObserver(initialWorld: WorldState) {
           id: ++eventSerial,
           kind: 'DEATH',
           time: world.time,
-          subject: death ? { ...subject, creature: death.creature } : subject,
+          subject: death ? recordActivity(subject, death.creature, world) : subject,
           parentKeys: [],
           causes: death?.causes ?? null,
         });
@@ -111,9 +188,9 @@ export function createWorldObserver(initialWorld: WorldState) {
       for (const creature of world.creatures) {
         const existing = active.get(creature.id);
         if (existing) {
-          active.set(creature.id, { ...existing, creature });
+          active.set(creature.id, recordActivity(existing, creature, world));
         } else {
-          const subject = observe(creature);
+          const subject = observe(creature, world);
           const parentKeys = creature.parentIds.flatMap((id) => {
             const parent = active.get(id);
             return parent ? [parent.key] : [];
@@ -148,8 +225,13 @@ export function countKnownDrinkableWaterSources(creature: CreatureState, world: 
 }
 
 export function describeCreatureBehavior(creature: CreatureState): string {
-  if (creature.state === 'HEADING_TO_SHELTER') return '近くの木の下にある空き場所へ向かっています。';
-  if (creature.state === 'SHELTERING') return '木の下に留まり、雨がやむか水が必要になるまで休みます。';
+  if (creature.state === 'HEADING_TO_SHELTER') return '雨を避けられる空き場所へ向かっています。';
+  if (creature.state === 'SHELTERING') return '雨を避けて休んでいます。水や食事が急ぎになると移動します。';
+  if (creature.state === 'GATHERING') return '巣に持ち帰る資源を集めています。';
+  if (creature.state === 'HAULING') return '拾った資源を巣へ運んでいます。';
+  if (creature.state === 'BUILDING') return '巣に集めた資材で雨をしのぐ屋根を作っています。';
+  if (creature.state === 'MOVING_HOME') return '新しい住みかを目指しています。';
+  if (creature.state === 'FOLLOWING_PARENT') return '近くにいる親を追いかけています。';
   if (creature.state === 'RETURNING_TO_REST_AREA') return '疲れてきたため、近くの巣へ戻っています。';
   if (creature.state === 'RESTING') {
     if (creature.targetWaterSourceId) {
@@ -167,11 +249,11 @@ export function describeCreatureBehavior(creature: CreatureState): string {
   }
   if (creature.state === 'EATING') return '食事のためにその場に留まっています。';
   if (creature.state === 'HEADING_TO_FOOD') return '空腹のため、食べられる場所に向かっています。';
-  if (creature.thirst >= SEEK_WATER_THIRST) {
+  if (creature.thirst >= waterThreshold(creature)) {
     return '向かえる水場が見つからないため、周囲を探索しています。';
   }
-  if (creature.hunger <= SEEK_FOOD_SATIETY) return '食料を必要としていますが、目標は未確定です。';
+  if (creature.hunger <= foodThreshold(creature)) return '食料を必要としていますが、目標は未確定です。';
   return creature.wanderDirection.lengthSq() === 0
     ? '散策に組み込まれた短い立ち止まり。疲労休息とは別です。'
-    : '緊急の資源目標がなく、ランダムに散策しています。';
+    : '周囲を探索しています。';
 }
