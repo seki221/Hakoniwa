@@ -1,3 +1,5 @@
+import type { WaterBasin } from '../../types/waterSource';
+import { regrowthDuration } from './soil';
 import type { GrassBlade } from '../../types/vegetation';
 
 const MIN_REGROWTH_SECONDS = 120;
@@ -9,25 +11,26 @@ const createRegrowthTime = (): number =>
 
 export const consumeGrassBlade = (
   grassBlade: GrassBlade,
-  elapsedSeconds: number,
+  growthSeconds: number,
+  basins: WaterBasin[] = [],
 ): GrassBlade => ({
   ...grassBlade,
   isEdible: false,
-  regrowsAt: elapsedSeconds + createRegrowthTime(),
+  regrowsAt: growthSeconds + regrowthDuration(createRegrowthTime(), grassBlade.position, basins),
 });
 
 export const updateGrassRegrowth = (
   grassBlades: GrassBlade[],
-  elapsedSeconds: number,
+  growthSeconds: number,
 ): GrassBlade[] => {
   const hasRegrownGrass = grassBlades.some(
-    (grassBlade) => !grassBlade.isEdible && grassBlade.regrowsAt <= elapsedSeconds,
+    (grassBlade) => !grassBlade.isEdible && grassBlade.regrowsAt <= growthSeconds,
   );
 
   if (!hasRegrownGrass) return grassBlades;
 
   return grassBlades.map((grassBlade) =>
-    !grassBlade.isEdible && grassBlade.regrowsAt <= elapsedSeconds
+    !grassBlade.isEdible && grassBlade.regrowsAt <= growthSeconds
       ? { ...grassBlade, isEdible: true, regrowsAt: 0 }
       : grassBlade);
 };
