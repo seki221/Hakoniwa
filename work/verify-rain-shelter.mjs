@@ -13,9 +13,9 @@ const bundle = await rolldown({
     resolveId(id) { if (id === 'shelter-test') return '\0test'; },
     load(id) {
       if (id === '\0test') return `
-        export { createInitialWorld } from '${root}/src/simulation/createInitialWorld.ts';
+        export { createInitialWorld, createPlantExperiment } from '${root}/src/simulation/createInitialWorld.ts';
         export { stepWorld } from '${root}/src/simulation/stepWorld.ts';
-        export { getRestAppearance, getShelterUsage } from '${root}/src/simulation/observation.ts';
+        export { createWorldObserver, getRestAppearance, getShelterUsage } from '${root}/src/simulation/observation.ts';
         export { getWaterBasinInteractionDistance } from '${root}/src/simulation/systems/space.ts';
         export { getShelterPosition } from '${root}/src/simulation/systems/rainShelter.ts';
       `;
@@ -25,8 +25,8 @@ const bundle = await rolldown({
 try {
   await bundle.write({ file: `${temp}/model.mjs`, format: 'esm' });
   const {
-    createInitialWorld, stepWorld, getShelterPosition, getWaterBasinInteractionDistance,
-    getRestAppearance, getShelterUsage,
+    createInitialWorld, createPlantExperiment, stepWorld, getShelterPosition, getWaterBasinInteractionDistance,
+    createWorldObserver, getRestAppearance, getShelterUsage,
   } = await import(pathToFileURL(`${temp}/model.mjs`));
   let seed = 42;
   Math.random = () => ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 2 ** 32);
@@ -88,6 +88,88 @@ try {
   assert.equal(new Set(occupants.map(({ rainShelter }) => rainShelter.slot)).size, 3);
   assert.equal(filled.creatures.find(({ state }) => state !== 'SHELTERING').rainShelter, undefined);
   assert.ok(advance({ ...fixture, trees: undefined }, 0.1).world.trees.length > 1);
+  // Learn by walking into the canopy. Replay the next rain with the same body and position.
+  const plantWorld = createPlantExperiment();
+  const leftTree = { ...plantWorld.trees[0], id: 'west', x: -6, z: 0 };
+  const rightTree = { ...leftTree, id: 'east', x: 6 };
+  const adult = {
+    ...plantWorld.creatures[0], age: 800, hunger: 95, thirst: 0, wanderTimer: 100,
+    position: new Vector(0, 0.6, 0), velocity: new Vector(), wanderDirection: new Vector(0, 0, 1),
+  };
+  const rain = {
+    ...fixture, plantEcology: plantWorld.plantEcology, trees: [leftTree, rightTree], creatures: [adult],
+    weather: { ...fixture.weather, remainingMinutes: 1_000 },
+  };
+  const open = advance(rain, 1).world.creatures[0];
+  assert.equal(open.rainExperience.exposure, 1);
+  assert.ok(open.rainExperience.wetness > 0);
+  assert.equal(open.rainRestTarget, undefined, 'nearby trees alone do not supply a target');
+  assert.deepEqual(open.knownTreeIds, []);
+
+  function learnAt(side) {
+    const training = {
+      ...rain,
+      creatures: [{ ...adult, position: new Vector(side * 3.5, 0.6, 0), wanderDirection: new Vector(side, 0, 0) }],
+    };
+    const learned = advance(training, 2).world;
+    assert.equal(learned.creatures[0].state, 'SHELTERING');
+    assert.equal(learned.creatures[0].rainExperience.exposure, 0.08);
+    assert.ok(learned.creatures[0].rainExperience.places.some(({ exposure }) => exposure === 1));
+    const dried = advance({ ...learned, weather: initial.weather }, 2).world.creatures[0];
+    assert.equal(dried.rainRestTarget, undefined);
+    assert.equal(dried.rainExperience.wetness, 0);
+    assert.deepEqual(dried.rainExperience.places, learned.creatures[0].rainExperience.places);
+    return dried.rainExperience;
+  }
+  const west = learnAt(-1);
+  const east = learnAt(1);
+  function nextRain(rainExperience) {
+    return {
+      ...rain,
+      time: { ...rain.time, elapsedSeconds: 24 * 60, day: 1 },
+      plantEcology: { ...rain.plantEcology, nextUpdateAt: 24 * 60 + 30 },
+      creatures: [{ ...adult, rainExperience }],
+    };
+  }
+  const westTrial = nextRain(west);
+  const eastTrial = nextRain(east);
+  const westChoice = advance(westTrial, 0.1).world.creatures[0];
+  const eastChoice = advance(eastTrial, 0.1).world.creatures[0];
+  assert.ok(westChoice.rainRestTarget.x < -4 && eastChoice.rainRestTarget.x > 4);
+  const westRest = advance(westTrial, 6).world.creatures[0];
+  const eastRest = advance(eastTrial, 6).world.creatures[0];
+  assert.equal(westRest.state, 'SHELTERING');
+  assert.equal(eastRest.state, 'SHELTERING');
+  assert.ok(westRest.position.x < -4 && eastRest.position.x > 4);
+  assert.equal(getRestAppearance(westRest, []).label, '雨宿り中');
+  const driedByTree = advance(westTrial, 10).world.creatures[0];
+  const stayedOutside = advance(nextRain(undefined), 10).world.creatures[0];
+  assert.ok(driedByTree.rainExperience.wetness < stayedOutside.rainExperience.wetness);
+
+  const missingTree = { ...westTrial, trees: [rightTree] };
+  assert.equal(advance(missingTree, 0.1).world.creatures[0].rainRestTarget.id, westChoice.rainRestTarget.id);
+  const lostCanopy = advance(missingTree, 8).world.creatures[0];
+  assert.equal(lostCanopy.rainRestTarget, undefined);
+  assert.equal(lostCanopy.rainExperience.places.find(({ id }) => id === westChoice.rainRestTarget.id).exposure, 1);
+  const thirstyExperiment = advance({ ...westTrial, creatures: [{ ...westRest, thirst: 20 }] }, 0.1).world.creatures[0];
+  assert.equal(thirstyExperiment.rainRestTarget, undefined);
+  const observer = createWorldObserver(westTrial);
+  let observedRain = westTrial;
+  for (let frame = 0; frame < 180; frame++) {
+    observedRain = stepWorld(observedRain, 1 / 30).world;
+    observer.record(observedRain);
+  }
+  const [lastStop] = observer.getSnapshot().creatures[0].rainStops;
+  assert.equal(lastStop.time.day, 1);
+  assert.ok(lastStop.x < -4);
+  const forceRest = (wetness) => advance({
+    ...rain, weather: initial.weather,
+    creatures: [{ ...adult, stamina: 10, rainExperience: { places: [], wetness } }],
+  }, 1).world.creatures[0].stamina;
+  assert.ok(forceRest(1) < forceRest(0), 'a wet creature recovers stamina more slowly');
+  console.log('Learned rain rest:', westRest.position.x.toFixed(2), eastRest.position.x.toFixed(2),
+    'wetness:', driedByTree.rainExperience.wetness.toFixed(2), stayedOutside.rainExperience.wetness.toFixed(2));
+
   const tracked = initial.creatures[0];
   let observed = initial;
   let state;

@@ -36,11 +36,13 @@ export const BEHAVIOR_LABELS: Record<CreatureBehaviorState, string> = {
 
 const shelter = { label: BEHAVIOR_LABELS.SHELTERING, color: '#55daca' };
 const roofShelter = { ...shelter, label: '屋根の下で雨宿り' };
+const rememberedShelter = { ...shelter, label: '雨宿り中' };
 const homeRest = { label: '巣で休息', color: '#f0c174' };
 const otherRest = { label: BEHAVIOR_LABELS.RESTING, color: '#7c8794' };
 
 export function getRestAppearance(creature: CreatureState, areas: WorldState['restAreas']) {
   if (creature.state === 'SHELTERING') {
+    if (creature.rainRestTarget) return rememberedShelter;
     return creature.rainShelter?.treeId.startsWith('roof_') ? roofShelter : shelter;
   }
   if (creature.state !== 'RESTING') return undefined;
@@ -66,11 +68,14 @@ export const DEATH_CAUSE_LABELS: Record<CreatureDeathCause, string> = {
 export const formatWorldTime = (time: WorldTime): string =>
   `${time.day + 1}日目 ${String(time.hour).padStart(2, '0')}:${String(time.minute).padStart(2, '0')}`;
 
+export const formatRainPlace = ({ x, z }: { x: number; z: number }) => `(${x.toFixed(1)}, ${z.toFixed(1)})`;
+
 export type ObservedCreature = {
   key: string;
   creature: CreatureState;
   history: { time: WorldTime; text: string }[];
   trail: { x: number; z: number }[];
+  rainStops: { x: number; z: number; time: WorldTime }[];
 };
 
 function activityTarget(creature: CreatureState) {
@@ -81,7 +86,8 @@ function activityTarget(creature: CreatureState) {
     case 'GATHERING': return creature.targetResourceId;
     case 'MOVING_HOME': return creature.movingToHomeId;
     case 'FOLLOWING_PARENT': return creature.followingParentId;
-    default: return creature.targetWaterSourceId ?? creature.targetFoodId ?? creature.rainShelter?.treeId;
+    default: return creature.targetWaterSourceId ?? creature.targetFoodId ?? creature.rainShelter?.treeId
+      ?? (creature.rainRestTarget && formatRainPlace(creature.rainRestTarget));
   }
 }
 
@@ -94,7 +100,7 @@ function describeAction(creature: CreatureState, world: WorldState) {
 function recordActivity(previous: ObservedCreature, creature: CreatureState, world: WorldState): ObservedCreature {
   const before = previous.creature;
   const { time } = world;
-  let { history, trail } = previous;
+  let { history, trail, rainStops } = previous;
   const log = (text: string) => {
     history = [{ time, text }, ...history.slice(0, 19)];
   };
@@ -133,12 +139,17 @@ function recordActivity(previous: ObservedCreature, creature: CreatureState, wor
   if (before.state !== creature.state || activityTarget(before) !== activityTarget(creature)) {
     log(describeAction(creature, world));
   }
+  if (creature.rainRestTarget && creature.state === 'SHELTERING'
+    && (before.state !== 'SHELTERING' || before.rainRestTarget?.id !== creature.rainRestTarget.id)) {
+    const { x, z } = creature.position;
+    rainStops = [{ x, z, time }, ...rainStops.slice(0, 4)];
+  }
   // Sample by distance so a long stop preserves the path into the resting place.
   const { x, z } = creature.position;
   if (getXZDistance(creature.position, trail[trail.length - 1]) >= 0.25) {
     trail = [...trail.slice(-119), { x, z }];
   }
-  return { key: previous.key, creature, history, trail };
+  return { key: previous.key, creature, history, trail, rainStops };
 }
 
 export type ObservationEvent = {
@@ -170,6 +181,7 @@ export function createWorldObserver(initialWorld: WorldState) {
     creature,
     history: [{ time: world.time, text: describeAction(creature, world) }],
     trail: [{ x: creature.position.x, z: creature.position.z }],
+    rainStops: [],
   });
   initialWorld.creatures.forEach((creature) => active.set(creature.id, observe(creature, initialWorld)));
   let lastPublishedAt = initialWorld.time.elapsedSeconds;
@@ -240,6 +252,11 @@ export function countKnownDrinkableWaterSources(creature: CreatureState, world: 
 }
 
 export function describeCreatureBehavior(creature: CreatureState): string {
+  if (creature.rainRestTarget) {
+    return creature.state === 'SHELTERING'
+      ? '雨があまり当たらない場所で体を休めています。'
+      : '雨があまり当たらなかった場所を思い出し、向かっています。';
+  }
   if (creature.state === 'HEADING_TO_SHELTER') return '雨を避けられる空き場所へ向かっています。';
   if (creature.state === 'SHELTERING') return '雨を避けて休んでいます。水や食事が急ぎになると移動します。';
   if (creature.state === 'GATHERING') return '巣に持ち帰る資源を集めています。';

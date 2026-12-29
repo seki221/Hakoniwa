@@ -13,7 +13,7 @@ export default function ForagingComparison({ creatures, onSelect }: {
       {open && <>
         <p className="observation-note">草と木の実を同じ距離に置き、満腹度を30とした場合の予測。数値は実際に食べたときの満腹度の平均増加量です。</p>
         <div className="observation-scroll">
-          <table className="foraging-comparison">
+          <table className="observation-comparison">
             <thead><tr><th>個体</th><th>草</th><th>木の実</th><th>予測</th></tr></thead>
             <tbody>{creatures.map(({ key, creature }) => {
               const memory = creature.tasteMemory;

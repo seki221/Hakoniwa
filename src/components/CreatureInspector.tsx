@@ -4,7 +4,7 @@ import { Vector3 } from 'three';
 import type { CalculatePosition } from '@react-three/drei/web/Html';
 import type { CreatureState } from '../types/creature';
 import {
-  countKnownDrinkableWaterSources, describeCreatureBehavior, formatWorldTime, getShelterUsage, RESOURCE_LABELS,
+  countKnownDrinkableWaterSources, describeCreatureBehavior, formatRainPlace, formatWorldTime, getShelterUsage, RESOURCE_LABELS,
   type InspectionSelection, type ObservedCreature, type WorldObserver,
 } from '../simulation/observation';
 import { getTerrainHeightAtPosition } from '../simulation/systems/environment';
@@ -96,6 +96,27 @@ export const CreatureInspectorPanel = memo(function CreatureInspectorPanel({
               : '未経験'}</p>;
           })}
         </div>}
+        {snapshot.world.plantEcology && <details className="observation-disclosure">
+          <summary>雨宿りの経験 <span>体の濡れ {Math.round((c.rainExperience?.wetness ?? 0) * 100)}%</span></summary>
+          {c.rainExperience?.exposure !== undefined && <p className="observation-note">
+            今当たっている雨 {Math.round(c.rainExperience.exposure * 100)}%（開けた場所を100%とする）
+          </p>}
+          {c.rainRestTarget && <p>雨宿り先 {formatRainPlace(c.rainRestTarget)}</p>}
+          <p className="observation-note">{record.rainStops.length ? '最近休んだ場所' : '雨宿りはまだありません。'}</p>
+          {record.rainStops.length > 0 && <ol className="activity-history">
+            {record.rainStops.map((stop) => (
+              <li key={stop.time.tick}><time>{formatWorldTime(stop.time)}</time><span>{formatRainPlace(stop)}</span></li>
+            ))}
+          </ol>}
+          <p className="observation-note">記憶にある地点と、そこで当たった雨（直近6地点）</p>
+          {c.rainExperience?.places.length ? <dl className="creature-properties">
+            {c.rainExperience.places.slice(-6).reverse().map((place) => (
+              <div className="creature-properties__pair" key={place.id}>
+                <dt>{formatRainPlace(place)}</dt><dd>{Math.round(place.exposure * 100)}%</dd>
+              </div>
+            ))}
+          </dl> : <p className="observation-note">雨の中で過ごした場所はまだありません。</p>}
+        </details>}
         <details className="observation-disclosure">
           <summary>行動履歴 <span>直近 {record.history.length} 件</span></summary>
           <ol className="activity-history">
@@ -129,7 +150,7 @@ export const CreatureInspectorPanel = memo(function CreatureInspectorPanel({
             <dt>水を探す目安</dt><dd>渇き {waterThreshold(c).toFixed(1)} 以上</dd>
             <dt>食料を探す目安</dt><dd>満腹度 {foodThreshold(c).toFixed(1)} 以下</dd>
             <dt>{snapshot.world.plantEcology ? '覚えている木の実の場所' : '覚えている食料'}</dt><dd>{c.knownFoodIds?.length ?? 0}か所</dd>
-            <dt>覚えている木</dt><dd>{c.knownTreeIds?.join(' / ') || 'なし'}</dd>
+            {!snapshot.world.plantEcology && <><dt>覚えている木</dt><dd>{c.knownTreeIds?.join(' / ') || 'なし'}</dd></>}
             <dt>覚えている巣</dt><dd>{c.knownHomeIds?.join(' / ') || 'なし'}</dd>
           </dl>
         </details>

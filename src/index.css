@@ -324,6 +324,6 @@ body {
   font-size: 10px;
 }
 
-.foraging-comparison { width: 100%; font-size: 11px; text-align: left; border-collapse: collapse; }
-.foraging-comparison td, .foraging-comparison th { padding: 3px 2px; }
-.foraging-comparison tbody tr { border-top: 1px solid #ffffff20; }
+.observation-comparison { width: 100%; font-size: 11px; text-align: left; border-collapse: collapse; }
+.observation-comparison td, .observation-comparison th { padding: 3px 2px; }
+.observation-comparison tbody tr { border-top: 1px solid #ffffff20; }

@@ -12,6 +12,7 @@ import { initialTraits, learnSurroundings, nearbyParent } from './systems/percep
 import { updatePlantEcology } from './systems/plantEcology';
 import { consumePlantFood, updatePlantFoodRegrowth } from './systems/plantFoodLifecycle';
 import { chooseRainShelter, createTrees, getShelters, updateRainShelter } from './systems/rainShelter';
+import { chooseRememberedRainRest, restAtRememberedPlace, updateRainExperience } from './systems/rainExperience';
 import { assignRestAreas, createRestAreas, getRestAreaForReturn, getRestAreaTarget, isInRestArea } from './systems/restAreas';
 import { createResources, updateHomeKnowledge, updateSettlement } from './systems/settlement';
 import { updateSoilMoisture } from './systems/soil';
@@ -73,11 +74,19 @@ function act(
   const creature = { ...previous, followingParentId: undefined, targetResourceId: undefined };
   if (weather.condition === 'RAIN' && !needsWater && creature.hunger > URGENT_HUNGER
     && creature.state !== 'EATING' && !resting && (!shouldForceRest(creature) || creature.state === 'SHELTERING')) {
-    const shelter = chooseRainShelter(creature, neighbors, getShelters(trees, restAreas));
-    if (shelter) return updateRainShelter(creature, shelter, neighbors, world, time, limit, delta, world);
+    if (world.plantEcology) {
+      const place = chooseRememberedRainRest(creature, neighbors);
+      if (place && creature.rainExperience?.exposure !== undefined) {
+        return restAtRememberedPlace(creature, place, neighbors, world, limit, delta);
+      }
+    } else {
+      const shelter = chooseRainShelter(creature, neighbors, getShelters(trees, restAreas));
+      if (shelter) return updateRainShelter(creature, shelter, neighbors, world, time, limit, delta, world);
+    }
   }
-  if (creature.rainShelter) {
+  if (creature.rainShelter || creature.rainRestTarget) {
     creature.rainShelter = undefined;
+    creature.rainRestTarget = undefined;
     creature.state = 'WANDERING';
   }
   if ((resting && creature.targetWaterSourceId) || (creature.thirst < waterThreshold(creature)
@@ -137,16 +146,15 @@ export const stepWorld = (
   const resources = experiment ? [] : world.resources ?? createResources(fieldLimit, trees, world.waterBasins, restAreas);
   const plantFoods = experiment ? vegetation.plantFoods : updatePlantFoodRegrowth(world.plantFoods, growthSeconds);
   const currentFoodIds = experiment && observe ? new Set(plantFoods.map(({ id }) => id)) : undefined;
-  const currentTreeIds = experiment && observe ? new Set(trees.map(({ id }) => id)) : undefined;
+  const canopies = experiment && weather.condition === 'RAIN' ? getShelters(trees, restAreas) : [];
   const creatures = informed.map((current) => {
-    const aware = observe ? learnSurroundings(current, informed, trees, plantFoods) : current;
+    const aware = observe ? learnSurroundings(current, informed, experiment ? [] : trees, plantFoods) : current;
     if (currentFoodIds) aware.knownFoodIds = aware.knownFoodIds?.filter((id) => currentFoodIds.has(id));
-    if (currentTreeIds) aware.knownTreeIds = aware.knownTreeIds?.filter((id) => currentTreeIds.has(id));
     const creature = updateHunger(updateThirst(updateHomeKnowledge(aware, restAreas, delta), minutes), minutes);
     creature.traits ??= initialTraits(creature.id);
     const avoid = creature.avoidTarget;
     if (avoid) creature.avoidTarget = avoid.remaining > delta ? { ...avoid, remaining: avoid.remaining - delta } : undefined;
-    return creature;
+    return experiment ? updateRainExperience(creature, weather, canopies, time.elapsedSeconds, delta) : creature;
   });
 
   // Each individual sees earlier pickups, reservations and deliveries in this step.
@@ -162,6 +170,7 @@ export const stepWorld = (
       : updateStaminaAfterActivity(before, action, time, delta);
     if (after.state === 'RESTING') {
       after.rainShelter = undefined;
+      after.rainRestTarget = undefined;
       after.followingParentId = undefined;
       after.targetResourceId = undefined;
     }

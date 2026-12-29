@@ -2,6 +2,7 @@ import { useId, useState, useSyncExternalStore } from 'react';
 import type { CreatureState } from '../types/creature';
 import type { RestArea } from '../types/restArea';
 import { ConnectionOverlay, type ConnectionStatus } from './ConnectionOverlay';
+import RainRestComparison from './RainRestComparison';
 import ForagingComparison from './ForagingComparison';
 import PlantComparison from './PlantComparison';
 import {
@@ -113,6 +114,7 @@ export default function ObservationHud({ observer, status, errorMessage, onSelec
         {ecology ? '現在、生き物は0体です。植物の変化は続きます。' : '現在、生物は0体です。保存された箱庭を読み込んでおり、再読み込みでは初期個体を追加しません。'}
       </p>}
       {ecology && <ForagingComparison creatures={creatures} onSelect={onSelect} />}
+      {ecology && <RainRestComparison creatures={creatures} onSelect={onSelect} />}
       {ecology && plantControl && <PlantComparison world={world} control={plantControl} />}
       <details className="observation-disclosure">
         <summary>個体一覧 <span>{creatures.length}</span></summary>

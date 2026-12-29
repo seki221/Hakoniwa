@@ -49,7 +49,8 @@ export const recoverRestingCreature = (
   const recoveryRate = daylight <= DAYLIGHT_ACTIVITY_THRESHOLD
     ? nightRecoveryRate + restRecoveryRate
     : restRecoveryRate;
-  const stamina = Math.min(maxStamina, creature.stamina + recoveryRate * delta);
+  const wetnessPenalty = 1 - (creature.rainExperience?.wetness ?? 0) * 0.4;
+  const stamina = Math.min(maxStamina, creature.stamina + recoveryRate * wetnessPenalty * delta);
 
   return {
     ...creature,

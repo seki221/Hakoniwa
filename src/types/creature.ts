@@ -37,6 +37,12 @@ export type CreatureStaminaProfile = {
 export type FoodAppearance = 'GRASS' | 'FRUIT' | 'SEED';
 export type TasteMemory = Partial<Record<FoodAppearance, { count: number; meanGain: number; lastGain: number }>>;
 export type ForageChoice = { id: string; appearance: FoodAppearance; unfamiliar: boolean };
+export type RainPlace = { id: string; x: number; z: number; exposure: number; sampledAt: number };
+export type RainExperience = {
+  wetness: number;
+  places: RainPlace[];
+  exposure?: number;
+};
 
 export type KnownWaterSource = {
   sourceId: string;
@@ -68,6 +74,8 @@ export type CreatureState = {
   wanderDirection: THREE.Vector3;
   wanderTimer: number;
   rainShelter?: { treeId: string; slot: number };
+  rainExperience?: RainExperience;
+  rainRestTarget?: RainPlace;
   targetWaterSourceId: string | null;
   knownWaterSources?: KnownWaterSource[];
   familiarWaterSourceId?: string | null;
