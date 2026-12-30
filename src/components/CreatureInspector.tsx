@@ -137,14 +137,14 @@ export const CreatureInspectorPanel = memo(function CreatureInspectorPanel({
           {c.followingParentId && <><dt>追っている親</dt><dd>{c.followingParentId}</dd></>}
           {c.movingToHomeId && <><dt>移住先</dt><dd>{c.movingToHomeId}</dd></>}
           {c.avoidTarget && <><dt>一時的に避ける目標</dt><dd>{c.avoidTarget.id} · あと{Math.ceil(c.avoidTarget.remaining)}秒</dd></>}
-          <dt>移動速度</dt><dd>{c.velocity.length().toFixed(2)} 単位/実秒</dd>
+          <dt>移動速度</dt><dd>{c.velocity.length().toFixed(2)} 単位/秒（通常速度）</dd>
           <dt>休息開始 / 終了</dt><dd>{(c.staminaProfile.maxStamina * c.staminaProfile.forcedRestRatio).toFixed(1)} / {(c.staminaProfile.maxStamina * c.staminaProfile.restedRatio).toFixed(1)}</dd>
           {c.metabolism !== undefined && <>
             <dt>代謝率</dt><dd>{Math.round(c.metabolism * 100)}%</dd>
-            <dt>成体になる年齢</dt><dd>{getMaturityAge(c).toFixed(0)} 実秒</dd>
+            <dt>成体になる年齢</dt><dd>{getMaturityAge(c).toFixed(0)} 秒（通常速度）</dd>
             <dt>繁殖に必要な蓄え</dt><dd>両親の満腹度 {BIRTH_ENERGY.minimum} 以上</dd>
           </>}
-          <dt>年齢 / 寿命</dt><dd>{c.age.toFixed(0)} / {c.lifeExpectancy.toFixed(0)} 実秒</dd>
+          <dt>年齢 / 寿命</dt><dd>{c.age.toFixed(0)} / {c.lifeExpectancy.toFixed(0)} 秒（通常速度）</dd>
         </dl>
         <details className="observation-disclosure"><summary>性格と記憶</summary>
           <dl className="creature-properties">
@@ -176,7 +176,7 @@ export const CreatureInspectorPanel = memo(function CreatureInspectorPanel({
             {home && c.state === 'RESTING' && isInRestArea(c, home) && (
               <div className="creature-properties__pair"><dt>現在地</dt><dd>巣で休息中</dd></div>
             )}
-            <dt>出産判定タイマー</dt><dd>{c.reproductionTimer.toFixed(1)} 実秒</dd>
+            <dt>出産判定タイマー</dt><dd>{c.reproductionTimer.toFixed(1)} 秒（通常速度）</dd>
           </dl>
         </details>
         <details className="observation-disclosure">
@@ -200,7 +200,7 @@ export const CreatureInspectorPanel = memo(function CreatureInspectorPanel({
             <dt>位置 X, Y, Z</dt><dd>{vector(c.position)}</dd>
             <dt>速度 X, Y, Z</dt><dd>{vector(c.velocity)}</dd>
             <dt>散策方向</dt><dd>{vector(c.wanderDirection)}</dd>
-            <dt>散策タイマー</dt><dd>{c.wanderTimer.toFixed(2)} 実秒</dd>
+            <dt>散策タイマー</dt><dd>{c.wanderTimer.toFixed(2)} 秒（通常速度）</dd>
             {Object.entries(c.staminaProfile).map(([key, value]) => <div className="creature-properties__pair" key={key}><dt>{key}</dt><dd>{value}</dd></div>)}
           </dl>
         </details>
