@@ -369,3 +369,43 @@ body {
 .plant-replay thead { color: #b8c9ae; border-bottom: 1px solid #ffffff25; }
 .plant-replay details table { width: 100%; margin-top: 8px; }
 .plant-replay details summary { margin-bottom: 4px; }
+
+.shared-paths {
+  box-sizing: border-box;
+  width: min(736px, 96vw);
+  max-height: 92dvh;
+  overflow: auto;
+  padding: 18px;
+  border: 1px solid #ffffff30;
+  border-radius: 16px;
+  color: #e1efd6;
+  background: #152920;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.55;
+}
+.shared-paths::backdrop { background: #06140eb0; }
+.shared-paths header, .shared-paths__choices {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.shared-paths__choices { margin: 10px 0; }
+.shared-paths__choices button { flex: auto; }
+.shared-paths select { font: inherit; padding: 3px; border-radius: 4px; }
+.shared-paths__maps {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 246px), 1fr));
+  gap: 16px;
+  margin-top: 12px;
+}
+.shared-paths svg { display: block; margin: 6px 0; width: 100%; background: #213b2e; border-radius: 8px; }
+.shared-paths input { width: 100%; margin: 6px 0; accent-color: #c0deb2; }
+.shared-paths p { color: #c0cec2; margin: 6px 0; font-size: 12px; }
+@media (min-width: 620px) and (max-height: 800px) {
+  .shared-paths { padding: 12px 18px; }
+  .shared-paths svg { max-height: 36dvh; }
+  .shared-paths__choices { margin: 6px 0; }
+}

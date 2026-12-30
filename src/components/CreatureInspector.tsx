@@ -88,6 +88,19 @@ export const CreatureInspectorPanel = memo(function CreatureInspectorPanel({
         <StatusMeter label="渇き" value={c.thirst} warning />
         <div className="creature-reason"><strong>行動の読み取り（状態から推定）</strong><p>{describeCreatureBehavior(c)}</p></div>
         {snapshot.world.plantEcology && <FruitCarryDetails creature={c} />}
+        {snapshot.world.plantEcology && <details className="observation-disclosure">
+          <summary>つがいと過ごした場所 <span>{c.sharedExperience?.places.length ?? 0}件</span></summary>
+          {c.sharedExperience?.places.length ? <>
+            <p>相手 {c.sharedExperience.companionId}</p>
+            <p>直近の散策で思い出した地点 {c.sharedExperience.lastRecall
+              ? formatRainPlace(c.sharedExperience.lastRecall.place) : 'まだなし'}</p>
+            <p className="observation-note">新しい順。各20分間の満腹度の変化、渇きの軽減、休息時の体力変化。</p>
+            {c.sharedExperience.places.slice().reverse().map(p => <div key={p.age} className="creature-reason">
+              <strong>{formatRainPlace(p)} · {p.returnedAt !== undefined ? '再訪済み' : p.left ? '離れた' : '付近'}</strong>
+              <p>満腹 {p.food.toFixed(1)} 渇き軽減 {p.water.toFixed(1)} 体力 {p.rest.toFixed(1)}</p>
+            </div>)}
+          </> : <p className="observation-note">一緒に20分間過ごした場所の記憶はありません。</p>}
+        </details>}
         {snapshot.world.plantEcology && <div className="creature-reason">
           <strong>採食の経験</strong>
           {c.lastForageChoice && <p>直近に選んだもの：{FOOD_LABELS[c.lastForageChoice.appearance]}

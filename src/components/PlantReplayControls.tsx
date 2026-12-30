@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { lazy, memo, Suspense, useRef, useState } from 'react';
 import records from './shoreRecords.json';
 import { STEPS_PER_DAY, type ReplayMode } from '../simulation/plantReplay';
 import { countShoreGrass } from '../simulation/shoreGrass';
@@ -6,6 +6,22 @@ import type { WorldState } from '../types/world';
 
 const stops = records[97].map(({ tick }) => tick);
 const days = (tick: number) => Number((tick / STEPS_PER_DAY).toFixed(2));
+const SharedPaths = lazy(() => import('./SharedPaths'));
+
+const PairRecords = memo(function PairRecords() {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [open, setOpen] = useState(false);
+  return <>
+    <button type="button" onClick={() => { setOpen(true); dialog.current?.showModal(); }}>16番と17番の足取りを比べる</button>
+    <dialog ref={dialog} className="shared-paths" aria-label="配置42のつがいの記録" onClose={() => setOpen(false)}>
+      <header><strong>配置42 16番と17番の足取り</strong>
+        <button type="button" onClick={() => dialog.current?.close()}>閉じる</button>
+      </header>
+      <p>54日間の実験記録です。今の世界の時刻や行動には影響しません。</p>
+      {open && <Suspense fallback="読み込み中…"><SharedPaths /></Suspense>}
+    </dialog>
+  </>;
+});
 
 function ShoreRecords({ tick }: { tick: number }) {
   const [selected, setSelected] = useState<number>();
@@ -56,6 +72,7 @@ export default function PlantReplayControls({ world, seed, mode, onMode }: Playb
           </a>
         ))}
       </nav>
+      {seed === 42 && <PairRecords />}
       {seed ? <>
         <div className="plant-replay__time">
           <strong>経過 {(tick / STEPS_PER_DAY).toFixed(2)} 日</strong>
