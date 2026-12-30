@@ -4,6 +4,7 @@ import { recoverRestingCreature, shouldForceRest, shouldKeepResting, updateStami
 import { canPickNearbyFruit, GRASS_NUTRITION, shouldCreatureSeekFood, startMeal, updateCreatureFoodBehavior } from './systems/foodSeeking';
 import { rememberTaste } from './systems/foragingExperience';
 import { dropCarriedFruit, eatCarriedFruit, takeFruit, updateFruitTransport } from './systems/fruitInteractions';
+import { updateGrassPopulation } from './systems/grassEcology';
 import { consumeGrassBlade, updateGrassRegrowth } from './systems/grassLifecycle';
 import { spendMovementEnergy, updateHunger, URGENT_HUNGER } from './systems/hunger';
 import { updateCreatureLifeCycles, type CreatureDeath } from './systems/lifeCycle';
@@ -47,8 +48,15 @@ function seekFood(creature: CreatureState, neighbors: CreatureState[], world: St
     return rememberTaste(picker, startMeal(picker, 0), 'SEED');
   }
   if (food.kind === 'GRASS') {
-    world.grassBlades = grassBlades.map((blade) =>
-      blade.id === food.id ? consumeGrassBlade(blade, growthSeconds, waterBasins) : blade);
+    if (world.plantEcology) {
+      world.grassBlades = grassBlades.filter((blade) => blade.id !== food.id);
+      if (world.grassPopulation) {
+        world.grassPopulation = { ...world.grassPopulation, grazed: world.grassPopulation.grazed + 1 };
+      }
+    } else {
+      world.grassBlades = grassBlades.map((blade) =>
+        blade.id === food.id ? consumeGrassBlade(blade, growthSeconds, waterBasins) : blade);
+    }
     const meal = startMeal(picker, GRASS_NUTRITION);
     return world.plantEcology ? rememberTaste(picker, meal, 'GRASS') : meal;
   }
@@ -141,7 +149,10 @@ export const stepWorld = (
     || housed.some((c) => !c.knownWaterSources || !c.knownTreeIds || !c.knownFoodIds);
   const informed = observe ? updateWaterKnowledge(housed, water) : housed;
   const vegetation = { ...world, time, weather, soilMoisture };
-  if (experiment) updatePlantEcology(vegetation);
+  if (experiment) {
+    updatePlantEcology(vegetation);
+    updateGrassPopulation(vegetation);
+  }
   const trees = vegetation.trees ?? (experiment ? [] : createTrees(fieldLimit, world.waterBasins));
   const resources = experiment ? [] : world.resources ?? createResources(fieldLimit, trees, world.waterBasins, restAreas);
   const plantFoods = experiment ? vegetation.plantFoods : updatePlantFoodRegrowth(world.plantFoods, growthSeconds);
@@ -160,7 +171,7 @@ export const stepWorld = (
   // Each individual sees earlier pickups, reservations and deliveries in this step.
   const next: StepState = {
     ...vegetation, trees, restAreas, resources, growthSeconds,
-    plantFoods, grassBlades: updateGrassRegrowth(world.grassBlades, growthSeconds), creatures,
+    plantFoods, grassBlades: experiment ? vegetation.grassBlades : updateGrassRegrowth(world.grassBlades, growthSeconds), creatures,
   };
   for (const [index, before] of creatures.entries()) {
     const neighbors = creatures.filter((other) => other !== before);

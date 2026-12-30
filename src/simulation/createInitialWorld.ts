@@ -24,6 +24,7 @@ import { createTrees } from './systems/rainShelter';
 import { assignRestAreas, createRestAreas } from './systems/restAreas';
 
 import { createResources } from './systems/settlement';
+import { createGrassPopulation } from './systems/grassEcology';
 import { createFounderTrees } from './systems/plantEcology';
 import { initialTraits } from './systems/perception';
 
@@ -124,12 +125,13 @@ function createWorld(experiment: boolean): WorldState {
   const creatures = experiment
     ? founders.map((creature, index) => ({ ...creature, metabolism: 0.85 + (index * 7 % 11) * 0.03 }))
     : assignRestAreas(founders, restAreas);
-  const grassBlades = createInitialGrassBlades(waterBasins, fieldLimit);
+  const grassBlades = createInitialGrassBlades(waterBasins, fieldLimit, experiment);
   const plantFoods = experiment ? [] : createInitialPlantFoods(grassBlades);
 
   return {
     fieldLimit,
     ...(experiment && {
+      grassPopulation: createGrassPopulation(),
       plantEcology: { nextUpdateAt: 30, nextId: 0, seeds: [], germinations: 0, deaths: 0, germinationSites: [] },
     }),
     populationTotals: { births: 0, deaths: 0, startedDay: 0 },

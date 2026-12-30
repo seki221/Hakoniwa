@@ -97,8 +97,13 @@ export default function ObservationHud({ observer, status, errorMessage, onSelec
       {ecology ? (
         <div className="observation-weather">
           <strong>植物の実験世界</strong>
-          <span>成木 {plants.length - seedlings} · 苗 {seedlings} · 実 {world.plantFoods.length} · 種 {ecology.seeds.length}</span>
-          <span>発芽 {ecology.germinations} · 枯死 {ecology.deaths}（累計）</span>
+          <span>成木 {plants.length - seedlings} · 苗 {seedlings} · 落ちた実 {world.plantFoods.filter((food) => food.isAvailable).length} / 全{world.plantFoods.length} · 木の種 {ecology.seeds.length}</span>
+          <span>木の発芽 {ecology.germinations} · 枯死 {ecology.deaths}（累計）</span>
+          {world.grassPopulation && <>
+            <span>食べられる草 {world.grassBlades.length}株 · 草の種 {world.grassPopulation.seeds.length}粒</span>
+            <span>草の発芽 {world.grassPopulation.germinations}株 · 食べられた草 {world.grassPopulation.grazed}株（累計）</span>
+            <span>草の到達世代 {world.grassPopulation.maxGeneration}（初期は0）</span>
+          </>}
           <span>この実験はページを開いている間だけ進みます。再読み込みで最初から始まります。</span>
           <a className="observation-world-link" href="?">保存された箱庭へ戻る</a>
         </div>

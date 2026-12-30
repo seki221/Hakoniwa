@@ -1,6 +1,33 @@
 import type * as THREE from 'three';
 
+export type GrassLife = {
+  generation: number;
+  growthRate: number;
+  reserves: number;
+  expiresAt: number;
+  localMoisture: number;
+};
+
+export type GrassSeed = {
+  id: number;
+  x: number;
+  z: number;
+  generation: number;
+  growthRate: number;
+  expiresAt: number;
+};
+
+export type GrassPopulation = {
+  nextUpdateAt: number;
+  nextSeedId: number;
+  seeds: GrassSeed[];
+  germinations: number;
+  grazed: number;
+  maxGeneration: number;
+};
+
 export type GrassBlade = {
+  life?: GrassLife;
   id: string;
   position: THREE.Vector3;
   normal: THREE.Vector3;

@@ -20,6 +20,12 @@ export function plantTime(world: Pick<WorldState, 'time'>) {
   return world.time.elapsedSeconds * world.time.speed;
 }
 
+export function plantLight(world: Pick<WorldState, 'time' | 'weather'>) {
+  const hour = world.time.hour + world.time.minute / 60;
+  const daylight = Math.max(0, Math.sin(Math.PI * (hour - 6) / 12));
+  return daylight * (world.weather.condition === 'SUNNY' ? 1 : 0.55);
+}
+
 export function seedAt(
   id: string, lineage: FruitLineage,
   { x, z }: { x: number; z: number }, now: number, route: SeedRoute,
@@ -50,8 +56,7 @@ export function updatePlantEcology(world: WorldState) {
   const newSeeds: PlantSeed[] = [];
   let { deaths, germinations, nextId } = ecology;
   const fieldLimit = world.fieldLimit ?? LEGACY_FIELD_LIMIT;
-  const daylight = Math.max(0, Math.sin(Math.PI * (world.time.hour + world.time.minute / 60 - 6) / 12));
-  const light = daylight * (world.weather.condition === 'SUNNY' ? 1 : 0.55);
+  const light = plantLight(world);
   const sample = (x: number, z: number) => sampleEnvironmentAt(x, z, world.waterBasins);
   const moistureAt = (local: number) => local * 0.55 + (world.soilMoisture ?? 0.5) * 0.45;
   const attachedParents = new Set<string>();

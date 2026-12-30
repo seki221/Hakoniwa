@@ -2,10 +2,13 @@ import * as THREE from 'three';
 import type { GrassBlade } from '../../types/vegetation';
 import type { WaterBasin } from '../../types/waterSource';
 import {
+  type EnvironmentSample,
   getDeterministicUnitValue,
   mix,
   sampleEnvironmentAt,
 } from './environment';
+
+export const GRASS_LIFESPAN_MINUTES = 4 * 1440;
 const GRASS_CELL_SIZE = 2;
 const GRASS_PATCH_WIDTH = 0.82;
 const GRASS_ROOT_CLEARANCE = 0.015;
@@ -45,15 +48,13 @@ const getPatchBladeCount = (
   return Math.max(2, Math.min(MAX_BLADES_PER_PATCH, count));
 };
 
-const createGrassBlade = (
-  patchId: string,
+export const createGrassBlade = (
+  id: string,
   bladeIndex: number,
   x: number,
   z: number,
-  waterBasins: WaterBasin[],
+  sample: EnvironmentSample,
 ): GrassBlade | null => {
-  const sample = sampleEnvironmentAt(x, z, waterBasins);
-
   if (!sample.isLand || sample.grassDensity < MIN_PATCH_DENSITY * 0.65) {
     return null;
   }
@@ -67,7 +68,7 @@ const createGrassBlade = (
   const width = mix(0.035, 0.075, widthNoise);
 
   return {
-    id: `${patchId}_blade_${bladeIndex}`,
+    id,
     position: new THREE.Vector3(x, sample.height + GRASS_ROOT_CLEARANCE, z),
     normal: sample.normal.clone(),
     height,
@@ -85,6 +86,7 @@ const createGrassBlade = (
 export const createInitialGrassBlades = (
   waterBasins: WaterBasin[],
   fieldLimit: number,
+  experiment = false,
 ): GrassBlade[] => {
   const grassBlades: GrassBlade[] = [];
   const patchSeed = Math.floor(Math.random() * 1_000_000);
@@ -121,7 +123,16 @@ export const createInitialGrassBlades = (
           * GRASS_PATCH_WIDTH;
         const bladeX = centerX + offsetX;
         const bladeZ = centerZ + offsetZ;
-        const blade = createGrassBlade(patchId, bladeIndex, bladeX, bladeZ, waterBasins);
+        const site = sampleEnvironmentAt(bladeX, bladeZ, waterBasins);
+        const blade = createGrassBlade(`${patchId}_blade_${bladeIndex}`, bladeIndex, bladeX, bladeZ, site);
+        if (blade && experiment) {
+          const ageFraction = getDeterministicUnitValue(bladeX, bladeZ, 271);
+          blade.life = {
+            generation: 0, growthRate: 0.9 + 0.2 * getDeterministicUnitValue(bladeX, bladeZ, 277),
+            localMoisture: site.moisture, reserves: 0.25 + ageFraction * 0.7,
+            expiresAt: GRASS_LIFESPAN_MINUTES * (1 - ageFraction * 0.75),
+          };
+        }
 
         if (blade) {
           grassBlades.push(blade);
