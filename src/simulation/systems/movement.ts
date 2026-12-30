@@ -11,6 +11,7 @@ import {
 } from '../../types/waterSource';
 import { isPathBlocked, ROUTE_LOOKAHEAD, steerTowardTarget, trackProgress, type MovementObstacle } from './navigation';
 import { SIGHT_DISTANCE } from './perception';
+import { recallSharedPlace } from './sharedExperience';
 import { DEHYDRATED_THIRST } from './thirst';
 import {
   CREATURE_RADIUS,
@@ -370,6 +371,7 @@ export const updateWanderingCreature = (
   fieldLimit: number,
   delta: number,
   context?: MovementContext,
+  recallPlaces = false,
 ): CreatureState => {
   if (creature.navigation) creature = { ...creature, navigation: undefined };
   const wasPaused = isPausedDirection(creature.wanderDirection);
@@ -395,6 +397,17 @@ export const updateWanderingCreature = (
   const wanderDirection = shouldChooseNextAction
     ? chooseWanderDirection(creature, creatures)
     : creature.wanderDirection;
+  if (shouldChooseNextAction && recallPlaces && creature.sharedExperience) {
+    const recall = recallSharedPlace(creature);
+    if (recall) {
+      const { place, weight } = recall;
+      const offset = new THREE.Vector3(place.x - creature.position.x, 0, place.z - creature.position.z);
+      wanderDirection.addScaledVector(offset.normalize(), weight).normalize();
+      creature = { ...creature, sharedExperience: {
+        ...creature.sharedExperience, lastRecall: { age: creature.age, place },
+      } };
+    }
+  }
   const wanderTimer = shouldChooseNextAction
     ? createWalkTimer() * (1 + (creature.traits?.curiosity ?? 0) * 0.6)
     : creature.wanderTimer - delta;

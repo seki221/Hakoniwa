@@ -9,7 +9,7 @@ export const STEPS_PER_DAY = 1440; // One game minute per step in the experiment
 
 // Keep the same three streams as the 54-day grass comparison. The plant-only
 // control shares the trial weather but never consumes any of the trial's draws.
-export function createPlantReplay(seed: number) {
+export function createPlantReplay(seed: number, sharedPlaces: 'off' | 'record' | 'recall' = 'recall') {
   const initial = withRandomSource(randomStream(seed), createPlantExperiment);
   const weatherRandom = randomStream(seed + 1);
   const actions = randomStream(seed + 2);
@@ -19,7 +19,7 @@ export function createPlantReplay(seed: number) {
     seed, initial,
     step(world: WorldState, control: WorldState) {
       const weather = withRandomSource(weatherRandom, () => updateWeather(world.weather, dt * world.time.speed));
-      const trial = withRandomSource(actions, () => stepWorld(world, dt, weather));
+      const trial = withRandomSource(actions, () => stepWorld(world, dt, weather, sharedPlaces));
       const plants = withRandomSource(controlActions, () => stepWorld(control, dt, weather));
       return { ...trial, control: plants.world };
     },

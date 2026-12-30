@@ -88,8 +88,10 @@ try {
 
   // Interleave independent runs and unrelated random draws, as happens during rendering.
   for (const seed of [97, 42]) {
-    const replay = createPlantReplay(seed);
-    const twin = createPlantReplay(seed);
+    // The fruit-carry fixture predates shared-place memory.
+    const mode = process.argv.includes('--replay') ? 'off' : 'recall';
+    const replay = createPlantReplay(seed, mode);
+    const twin = createPlantReplay(seed, mode);
     let world = replay.initial;
     let control = { ...world, creatures: [] };
     const observer = createWorldObserver(world);

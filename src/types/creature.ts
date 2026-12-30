@@ -60,6 +60,24 @@ export type RainExperience = {
   exposure?: number;
 };
 
+export type SharedPlace = {
+  x: number;
+  z: number;
+  age: number;
+  food: number;
+  water: number;
+  rest: number;
+  left?: boolean;
+  returnedAt?: number;
+};
+
+export type SharedExperience = {
+  companionId: string;
+  sample?: SharedPlace;
+  places: SharedPlace[];
+  lastRecall?: { age: number; place: SharedPlace };
+};
+
 export type KnownWaterSource = {
   sourceId: string;
   learnedBy: 'DISCOVERED' | 'SHARED';
@@ -93,6 +111,7 @@ export type CreatureState = {
   wanderTimer: number;
   rainShelter?: { treeId: string; slot: number };
   rainExperience?: RainExperience;
+  sharedExperience?: SharedExperience;
   rainRestTarget?: RainPlace;
   targetWaterSourceId: string | null;
   knownWaterSources?: KnownWaterSource[];

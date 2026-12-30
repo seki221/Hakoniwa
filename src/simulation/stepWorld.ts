@@ -7,7 +7,8 @@ import { dropCarriedFruit, eatCarriedFruit, takeFruit, updateFruitTransport } fr
 import { updateGrassPopulation } from './systems/grassEcology';
 import { consumeGrassBlade, updateGrassRegrowth } from './systems/grassLifecycle';
 import { spendMovementEnergy, updateHunger, URGENT_HUNGER } from './systems/hunger';
-import { updateCreatureLifeCycles, type CreatureDeath } from './systems/lifeCycle';
+import { REPRODUCTION_PROFILE, updateCreatureLifeCycles, type CreatureDeath } from './systems/lifeCycle';
+import { rememberSharedTime } from './systems/sharedExperience';
 import { updateCreatureMovingTowardPosition, updateWanderingCreature } from './systems/movement';
 import { initialTraits, learnSurroundings, nearbyParent } from './systems/perception';
 import { updatePlantEcology } from './systems/plantEcology';
@@ -70,7 +71,7 @@ function seekFood(creature: CreatureState, neighbors: CreatureState[], world: St
 
 function act(
   previous: CreatureState, neighbors: CreatureState[], world: StepState,
-  water: DrinkableWaterTarget[], delta: number,
+  water: DrinkableWaterTarget[], delta: number, recallPlaces: boolean,
 ): CreatureState {
   const { time, weather, trees, restAreas, waterBasins, waterSources } = world;
   const limit = world.fieldLimit ?? LEGACY_FIELD_LIMIT;
@@ -127,13 +128,14 @@ function act(
     const work = updateSettlement({ ...creature, targetResourceId: previous.targetResourceId }, world, neighbors, delta);
     if (work) return work;
   }
-  return updateWanderingCreature({ ...creature, state: 'WANDERING' }, neighbors, waterBasins, waterSources, limit, delta, world);
+  return updateWanderingCreature({ ...creature, state: 'WANDERING' }, neighbors, waterBasins, waterSources, limit, delta, world, recallPlaces);
 }
 
 export const stepWorld = (
   world: WorldState,
   delta: number,
   sharedWeather?: WorldState['weather'],
+  sharedPlaces: 'off' | 'record' | 'recall' = 'recall',
 ): { world: WorldState; deaths: CreatureDeath[] } => {
   const fieldLimit = world.fieldLimit ?? LEGACY_FIELD_LIMIT;
   const experiment = Boolean(world.plantEcology);
@@ -175,7 +177,7 @@ export const stepWorld = (
   };
   for (const [index, before] of creatures.entries()) {
     const neighbors = creatures.filter((other) => other !== before);
-    const action = act(before, neighbors, next, water, delta);
+    const action = act(before, neighbors, next, water, delta, experiment && sharedPlaces === 'recall');
     const after = action.state === 'RESTING' || action.state === 'SHELTERING'
       ? action
       : updateStaminaAfterActivity(before, action, time, delta);
@@ -194,6 +196,22 @@ export const stepWorld = (
     creatures, world.waterBasins, next.waterSources, fieldLimit, delta, experiment,
   );
   next.creatures = living;
+  if (experiment && sharedPlaces !== 'off') {
+    // Sample both animals after movement, independent of their update order.
+    const survivors = new Map(living.map(c => [c.id, c]));
+    for (const [i, after] of creatures.entries()) {
+      const c = survivors.get(after.id);
+      if (!c) continue;
+      const before = world.creatures[i];
+      if (!c.partnerId || c.partnerId !== before.partnerId) {
+        if (c.sharedExperience) c.sharedExperience = undefined;
+        continue;
+      }
+      const mate = survivors.get(c.partnerId);
+      const together = !!mate && c.position.distanceTo(mate.position) <= REPRODUCTION_PROFILE.birthProximity;
+      c.sharedExperience = rememberSharedTime(before, after, c.age, together);
+    }
+  }
   if (experiment) {
     for (const { creature } of deaths) dropCarriedFruit(creature, next);
   }
