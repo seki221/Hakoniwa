@@ -1,3 +1,4 @@
+import { simulationRandom } from '../random';
 import * as THREE from 'three';
 import { inheritedTraits } from './perception';
 import { inheritRate } from './inheritance';
@@ -44,7 +45,7 @@ export const getCreatureScale = (creature: CreatureState): number => {
 
 const nextReproductionTimer = (): number =>
   REPRODUCTION_PROFILE.birthAttemptInterval
-  + Math.random() * REPRODUCTION_PROFILE.birthAttemptJitter;
+  + simulationRandom() * REPRODUCTION_PROFILE.birthAttemptJitter;
 
 const createOffspring = (
   parent: CreatureState,
@@ -55,8 +56,8 @@ const createOffspring = (
   fieldLimit: number,
   experimental: boolean,
 ): CreatureState => {
-  const angle = Math.random() * Math.PI * 2;
-  const distance = OFFSPRING_DISTANCE + Math.random() * OFFSPRING_DISTANCE;
+  const angle = simulationRandom() * Math.PI * 2;
+  const distance = OFFSPRING_DISTANCE + simulationRandom() * OFFSPRING_DISTANCE;
   const position = parent.position.clone().add(new THREE.Vector3(
     Math.cos(angle) * distance,
     0,
@@ -92,14 +93,14 @@ const createOffspring = (
     thirst: 0,
     hunger: experimental ? BIRTH_ENERGY.mother + BIRTH_ENERGY.father : 100,
     ...(experimental && {
-      metabolism: inheritRate(((parent.metabolism ?? 1) + (partner.metabolism ?? 1)) / 2, Math.random()),
+      metabolism: inheritRate(((parent.metabolism ?? 1) + (partner.metabolism ?? 1)) / 2, simulationRandom()),
     }),
     state: 'WANDERING',
     age: 0,
-    lifeExpectancy: 4_320 + Math.random() * 2_880,
+    lifeExpectancy: 4_320 + simulationRandom() * 2_880,
     generation: Math.max(parent.generation, partner.generation) + 1,
     parentIds: [parent.id, partner.id],
-    sex: Math.random() < 0.5 ? 'FEMALE' : 'MALE',
+    sex: simulationRandom() < 0.5 ? 'FEMALE' : 'MALE',
     partnerId: null,
     reproductionTimer: nextReproductionTimer(),
   };
@@ -141,7 +142,7 @@ const pairEligibleCreatures = (
 
     if (
       mate
-      && Math.random()
+      && simulationRandom()
         < REPRODUCTION_PROFILE.pairFormationChancePerSecond * delta
     ) {
       creature.partnerId = mate.id;
@@ -215,7 +216,7 @@ export const updateCreatureLifeCycles = (
     if (experimental && Math.min(creature.hunger, partner.hunger) < BIRTH_ENERGY.minimum) continue;
 
     creature.reproductionTimer = nextReproductionTimer();
-    if (Math.random() >= REPRODUCTION_PROFILE.birthChancePerAttempt) continue;
+    if (simulationRandom() >= REPRODUCTION_PROFILE.birthChancePerAttempt) continue;
 
     offspring.push(createOffspring(
       creature,
