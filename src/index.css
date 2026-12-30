@@ -328,3 +328,44 @@ body {
 .observation-comparison td, .observation-comparison th { padding: 3px 2px; }
 .observation-comparison tbody tr { border-top: 1px solid #ffffff20; }
 .observation-comparison caption { text-align: left; margin-top: 6px; font-weight: 600; }
+
+.plant-replay {
+  display: grid;
+  gap: 5px;
+  margin-bottom: 6px;
+  font-variant-numeric: tabular-nums;
+}
+
+.plant-replay nav,
+.plant-replay__time,
+.plant-replay__stops {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.plant-replay button,
+.plant-replay a {
+  border: 1px solid #ffffff33;
+  border-radius: 6px;
+  padding: 4px 7px;
+  font: inherit;
+  color: #e1efd6;
+  background: #ffffff08;
+  cursor: pointer;
+  text-decoration: none;
+  text-align: center;
+}
+
+.plant-replay__stops button, .plant-replay a { flex: auto; }
+.plant-replay button:disabled { opacity: 0.45; cursor: default; }
+.plant-replay button:enabled:hover, .plant-replay a:hover { background: #ffffff20; }
+.plant-replay button[aria-pressed="true"], .plant-replay a[aria-current] { color: #1d3327; background: #c0deb2; }
+.plant-replay span, .plant-replay caption { font-size: 11px; color: #c0cec2; }
+.plant-replay table { border-collapse: collapse; text-align: right; }
+.plant-replay caption, .plant-replay th:first-child { text-align: left; }
+.plant-replay th { font-weight: 500; }
+.plant-replay thead { color: #b8c9ae; border-bottom: 1px solid #ffffff25; }
+.plant-replay details table { width: 100%; margin-top: 8px; }
+.plant-replay details summary { margin-bottom: 4px; }

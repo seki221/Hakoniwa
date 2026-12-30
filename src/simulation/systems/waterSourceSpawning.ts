@@ -1,3 +1,4 @@
+import { simulationRandom } from '../random';
 import * as THREE from 'three';
 import type {
   WaterBasin,
@@ -94,11 +95,11 @@ const createFixedWaterBodies = (): WaterBody[] =>
     ));
 
 const chooseSpringTerrainKind = (): WaterTerrainKind =>
-  Math.random() < 0.2 ? 'MARSH' : 'POND';
+  simulationRandom() < 0.2 ? 'MARSH' : 'POND';
 
 const chooseSpringSize = (): [number, number] => [
-  SPRING_MIN_SIZE + Math.random() * (SPRING_MAX_SIZE - SPRING_MIN_SIZE),
-  SPRING_MIN_SIZE + Math.random() * (SPRING_MAX_SIZE - SPRING_MIN_SIZE),
+  SPRING_MIN_SIZE + simulationRandom() * (SPRING_MAX_SIZE - SPRING_MIN_SIZE),
+  SPRING_MIN_SIZE + simulationRandom() * (SPRING_MAX_SIZE - SPRING_MIN_SIZE),
 ];
 
 const getSpringCapacity = (size: [number, number]): number =>
@@ -123,7 +124,7 @@ const chooseSpringState = (terrainKind: WaterTerrainKind): WaterSourceState => {
     return 'CLEAN';
   }
 
-  return Math.random() < 0.18 ? 'POLLUTED' : 'CLEAN';
+  return simulationRandom() < 0.18 ? 'POLLUTED' : 'CLEAN';
 };
 
 const createRegionalPonds = (fieldLimit: number, fixedWaterBodies: WaterBody[]): WaterBody[] => {

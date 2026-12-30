@@ -1,3 +1,4 @@
+import { simulationRandom } from '../random';
 import type { CreatureState } from '../../types/creature';
 import type { WeatherState } from '../../types/Weather';
 import type { WorldTime } from '../../types/WorldTime';
@@ -43,7 +44,7 @@ const chooseRespawnState = (terrainKind: WaterTerrainKind): WaterSourceState => 
     return 'CLEAN';
   }
 
-  return Math.random() < 0.18 ? 'POLLUTED' : 'CLEAN';
+  return simulationRandom() < 0.18 ? 'POLLUTED' : 'CLEAN';
 };
 
 const getDrinkAmount = (
@@ -115,7 +116,7 @@ const respawnSpringWater = (
   if (
     !isTemporarySpring(waterSource)
     || waterSource.state !== 'DRY'
-    || Math.random() > SPRING_RESPAWN_CHANCE_PER_SECOND * delta
+    || simulationRandom() > SPRING_RESPAWN_CHANCE_PER_SECOND * delta
   ) {
     return waterSource;
   }

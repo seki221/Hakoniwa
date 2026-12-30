@@ -199,8 +199,9 @@ export function createWorldObserver(initialWorld: WorldState) {
       return () => { listeners.delete(listener); };
     },
     getSnapshot: () => snapshot,
+    publish() { listeners.forEach((listener) => listener()); },
     getKey: (id: string) => active.get(id)?.key ?? null,
-    record(world: WorldState, creatureDeaths: readonly CreatureDeath[] = [], plantControl?: PlantEcology) {
+    record(world: WorldState, creatureDeaths: readonly CreatureDeath[] = [], plantControl?: PlantEcology, batch?: 'batch' | 'end') {
       const nextIds = new Set(world.creatures.map((creature) => creature.id));
       const additions: ObservationEvent[] = [];
       for (const [id, subject] of active) {
@@ -232,14 +233,14 @@ export function createWorldObserver(initialWorld: WorldState) {
       }
       if (additions.length) events = [...additions.reverse(), ...events].slice(0, 100);
       // Status text needs a few updates per second, rather than a DOM render per frame.
-      if (!additions.length && world.time.elapsedSeconds - lastPublishedAt < 0.25) return;
+      if (batch !== 'end' && !additions.length && world.time.elapsedSeconds - lastPublishedAt < 0.25) return;
       lastPublishedAt = world.time.elapsedSeconds;
       snapshot = {
         world, plantControl, creatures: [...active.values()], events,
         generations: trackGenerations?.(world, additions.filter(({ kind }) => kind === 'BIRTH')
           .map(({ subject }) => subject.creature)),
       };
-      listeners.forEach((listener) => listener());
+      if (!batch) listeners.forEach((listener) => listener());
     },
   };
 }

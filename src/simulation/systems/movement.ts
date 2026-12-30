@@ -1,3 +1,4 @@
+import { simulationRandom } from '../random';
 import * as THREE from 'three';
 import { getMaturityAge, type CreatureState } from '../../types/creature';
 import type { GroundResource } from '../../types/world';
@@ -76,17 +77,17 @@ type MovementConfig = MovementOptions & {
 
 // ランダムな進行方向
 const createRandomDirection = (): THREE.Vector3 => {
-  const angle = Math.random() * Math.PI * 2;
+  const angle = simulationRandom() * Math.PI * 2;
 
   return new THREE.Vector3(Math.cos(angle), 0, Math.sin(angle));
 };
 const createZeroDirection = (): THREE.Vector3 => new THREE.Vector3(0, 0, 0);
 
 const createWalkTimer = (): number =>
-  MIN_WALK_TIME + Math.random() * (MAX_WALK_TIME - MIN_WALK_TIME);
+  MIN_WALK_TIME + simulationRandom() * (MAX_WALK_TIME - MIN_WALK_TIME);
 
 const createPauseTimer = (): number =>
-  MIN_PAUSE_TIME + Math.random() * (MAX_PAUSE_TIME - MIN_PAUSE_TIME);
+  MIN_PAUSE_TIME + simulationRandom() * (MAX_PAUSE_TIME - MIN_PAUSE_TIME);
 
 // フィールド外へ出さない処理
 const clampToField = (position: THREE.Vector3, fieldLimit: number): THREE.Vector3 =>
@@ -374,7 +375,7 @@ export const updateWanderingCreature = (
   const wasPaused = isPausedDirection(creature.wanderDirection);
   const shouldChooseNextAction = creature.wanderTimer <= 0;
 
-  if (shouldChooseNextAction && !wasPaused && Math.random() < PAUSE_CHANCE) {
+  if (shouldChooseNextAction && !wasPaused && simulationRandom() < PAUSE_CHANCE) {
     return updatePausedCreature(creature, waterBasins, waterSources, fieldLimit, delta, createPauseTimer(), creatures, context);
   }
 

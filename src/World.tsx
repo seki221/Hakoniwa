@@ -14,6 +14,7 @@ import ObservationCamera from './components/ObservationCamera';
 import { ensureAnonymousSession } from './lib/auth';
 import { loadOrCreateWorld, saveWorld } from './lib/worldPersistence';
 import { createInitialWorld, createPlantExperiment } from './simulation/createInitialWorld';
+import { createPlantReplay, REPLAY_STEP_SECONDS, type PlantReplay, type ReplayMode } from './simulation/plantReplay';
 import { stepPlantComparison, stepWorld } from './simulation/stepWorld';
 import { LEGACY_FIELD_LIMIT } from './simulation/systems/space';
 import { formatError, WorldSaveConflict } from './lib/errors';
@@ -26,6 +27,8 @@ const SAVE_INTERVAL_MILLISECONDS = 30_000;
 
 type WorldSceneProps = {
   initialWorld: WorldState;
+  replay?: PlantReplay;
+  mode: ReplayMode;
   worldId: number | null;
   onSaveStatusChange: (status: ConnectionStatus, errorMessage?: string) => void;
   observer: WorldObserver;
@@ -39,7 +42,7 @@ type WorldSceneProps = {
 };
 
 function WorldScene({
-  initialWorld,
+  initialWorld, replay, mode,
   worldId,
   onSaveStatusChange,
   observer, selection, onHover, onSelect, onPin, onClose, onEnter, onLeave,
@@ -53,21 +56,58 @@ function WorldScene({
   const saveConflict = useRef(false);
   const distantTerrain = useRef<Mesh>(null);
   const groundWetness = useRef(0);
+  const accumulated = useRef(0);
+  const lastBatchRender = useRef(0);
+  const pendingRender = useRef(false);
 
   useFrame((_, delta) => {
     if (document.hidden || saveConflict.current) return;
-    const dt = Math.min(delta, 0.1);
-    const previousWorld = currentWorld.current;
-    const control = plantControl.current;
-    const comparison = control ? stepPlantComparison(previousWorld, control, dt) : null;
-    const { world: nextWorld, deaths } = comparison ?? stepWorld(previousWorld, dt);
-    if (comparison) plantControl.current = comparison.control;
-    groundWetness.current = updateGroundWetness(
-      groundWetness.current, previousWorld.weather, dt * previousWorld.time.speed,
-    );
-    currentWorld.current = nextWorld;
-    observer.record(nextWorld, deaths, plantControl.current?.plantEcology);
-    setWorld(nextWorld);
+    const fastForward = !!replay && typeof mode === 'number';
+    if (replay) {
+      if (mode === 'pause' || (fastForward && currentWorld.current.time.tick >= mode)) {
+        if (pendingRender.current) {
+          pendingRender.current = false;
+          observer.publish();
+          setWorld(currentWorld.current);
+        }
+        return;
+      }
+      if (!fastForward) {
+        accumulated.current += Math.min(delta, REPLAY_STEP_SECONDS);
+        if (accumulated.current < REPLAY_STEP_SECONDS) return;
+        accumulated.current -= REPLAY_STEP_SECONDS;
+      }
+    }
+
+    const dt = replay ? REPLAY_STEP_SECONDS : Math.min(delta, 0.1);
+    const deadline = fastForward ? performance.now() + 28 : 0;
+    // Keep every action and observation, rendering only the last state of a batch.
+    let more;
+    do {
+      const previous = currentWorld.current;
+      const control = plantControl.current;
+      const comparison = control && (replay
+        ? replay.step(previous, control)
+        : stepPlantComparison(previous, control, dt));
+      const { world: next, deaths } = comparison ?? stepWorld(previous, dt);
+      if (comparison) plantControl.current = comparison.control;
+      groundWetness.current = updateGroundWetness(
+        groundWetness.current, previous.weather, dt * previous.time.speed,
+      );
+      currentWorld.current = next;
+      more = fastForward && next.time.tick < mode && performance.now() < deadline;
+      observer.record(next, deaths, plantControl.current?.plantEcology, replay ? (more ? 'batch' : 'end') : undefined);
+    } while (more);
+    if (replay) {
+      // Limit expensive scene/DOM updates, including React's development profiling.
+      const now = performance.now();
+      pendingRender.current = fastForward && currentWorld.current.time.tick < mode
+        && now - lastBatchRender.current < 250;
+      if (pendingRender.current) return;
+      lastBatchRender.current = now;
+      observer.publish();
+    }
+    setWorld(currentWorld.current);
   });
 
   useEffect(() => {
@@ -114,14 +154,18 @@ function WorldScene({
 
 export default function World() {
   const experiment = new URLSearchParams(window.location.search).get('world') === 'plant-experiment';
+  const [mode, setMode] = useState<ReplayMode>('play');
   const [loadedWorld, setLoadedWorld] = useState<{
     id: number | null;
     state: WorldState;
+    replay?: PlantReplay;
     observer: WorldObserver;
   } | null>(() => {
     if (!experiment) return null;
-    const state = createPlantExperiment();
-    return { id: null, state, observer: createWorldObserver(state) };
+    const seed = new URLSearchParams(window.location.search).get('seed');
+    const replay = seed === '97' || seed === '42' ? createPlantReplay(Number(seed)) : undefined;
+    const state = replay?.initial ?? createPlantExperiment();
+    return { id: null, state, replay, observer: createWorldObserver(state) };
   });
   const [selection, setSelection] = useState<InspectionSelection | null>(null);
   const hoverTimeout = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -167,7 +211,10 @@ export default function World() {
   );
 
   const cancelHoverClose = useCallback(() => {
-    if (hoverTimeout.current !== null) clearTimeout(hoverTimeout.current);
+    if (hoverTimeout.current !== null) {
+      clearTimeout(hoverTimeout.current);
+      hoverTimeout.current = null;
+    }
   }, []);
   const closeInspector = useCallback(() => {
     cancelHoverClose();
@@ -219,7 +266,7 @@ export default function World() {
           }}
         >
           <WorldScene
-            initialWorld={loadedWorld.state}
+            initialWorld={loadedWorld.state} replay={loadedWorld.replay} mode={mode}
             worldId={loadedWorld.id}
             onSaveStatusChange={handleSaveStatusChange}
             observer={loadedWorld.observer} selection={selection}
@@ -229,7 +276,8 @@ export default function World() {
         </Canvas>
       )}
       {loadedWorld ? (
-        <ObservationHud observer={loadedWorld.observer} status={connectionStatus} errorMessage={connectionError} onSelect={selectKey} />
+        <ObservationHud seed={loadedWorld.replay?.seed} mode={mode} onMode={setMode}
+          observer={loadedWorld.observer} status={connectionStatus} errorMessage={connectionError} onSelect={selectKey} />
       ) : (
         <aside className="observation-hud" aria-label="箱庭の接続">
           <ConnectionOverlay status={connectionStatus} errorMessage={connectionError} />

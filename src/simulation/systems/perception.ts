@@ -1,3 +1,4 @@
+import { simulationRandom } from '../random';
 import { getMaturityAge, type CreatureState, type Traits } from '../../types/creature';
 import type { PlantFood, Tree } from '../../types/vegetation';
 import { getXZDistance } from './space';
@@ -19,7 +20,7 @@ export function inheritedTraits(parent: CreatureState, partner: CreatureState): 
   const first = parent.traits ?? initialTraits(parent.id);
   const second = partner.traits ?? initialTraits(partner.id);
   const inherit = (key: keyof Traits) =>
-    (first[key] + second[key]) * 0.4 + Math.random() * 0.2;
+    (first[key] + second[key]) * 0.4 + simulationRandom() * 0.2;
   return { curiosity: inherit('curiosity'), caution: inherit('caution'), sociability: inherit('sociability') };
 }
 

@@ -1,3 +1,4 @@
+import { simulationRandom } from '../random';
 import type {
   WeatherCondition,
   WeatherState,
@@ -70,7 +71,7 @@ const WEATHER_PATTERNS = [
 
 const chooseDurationMinutes = (pattern: WeatherPattern): number =>
   pattern.minDurationMinutes
-  + Math.random() * (pattern.maxDurationMinutes - pattern.minDurationMinutes);
+  + simulationRandom() * (pattern.maxDurationMinutes - pattern.minDurationMinutes);
 
 const chooseWeatherPattern = (
   currentCondition?: WeatherCondition,
@@ -78,7 +79,7 @@ const chooseWeatherPattern = (
   const totalWeight = WEATHER_PATTERNS.reduce((total, pattern) => (
     total + (pattern.condition === currentCondition ? pattern.weight * 0.35 : pattern.weight)
   ), 0);
-  let roll = Math.random() * totalWeight;
+  let roll = simulationRandom() * totalWeight;
 
   for (const pattern of WEATHER_PATTERNS) {
     roll -= pattern.condition === currentCondition ? pattern.weight * 0.35 : pattern.weight;

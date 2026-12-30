@@ -1,3 +1,4 @@
+import { simulationRandom } from './random';
 import * as THREE from 'three';
 import type { CreatureState } from '../types/creature';
 import type { WaterBasin, WaterSource } from '../types/waterSource';
@@ -52,8 +53,8 @@ const createCreatures = (
   }
   const quadrantCenters = getQuadrantCenters(fieldLimit / 2);
   const groupCenters = quadrantCenters.map(({ x, z }) => ({
-    x: x + (Math.random() * 2 - 1) * GROUP_POSITION_VARIATION,
-    z: z + (Math.random() * 2 - 1) * GROUP_POSITION_VARIATION,
+    x: x + (simulationRandom() * 2 - 1) * GROUP_POSITION_VARIATION,
+    z: z + (simulationRandom() * 2 - 1) * GROUP_POSITION_VARIATION,
   }));
   const spawnConfig = { maxAttempts: MAX_ATTEMPTS, y: CREATURE_GROUND_Y };
   for (let i = 0; i < groupCenters.length * CREATURES_PER_GROUP; i++) {
@@ -97,13 +98,13 @@ const createCreatures = (
       thirst: 0,
       affiliation: 'GREEN',
       state: 'WANDERING',
-      age: Math.random() * 1_440,
-      lifeExpectancy: 4_320 + Math.random() * 2_880,
+      age: simulationRandom() * 1_440,
+      lifeExpectancy: 4_320 + simulationRandom() * 2_880,
       generation: 0,
       parentIds: [],
       sex: i % 2 === 0 ? 'FEMALE' : 'MALE',
       partnerId: null,
-      reproductionTimer: 45 + Math.random() * 75,
+      reproductionTimer: 45 + simulationRandom() * 75,
     });
     occupiedAreas.push({
       position: spawnPosition,
