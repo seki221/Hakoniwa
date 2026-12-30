@@ -1,3 +1,4 @@
+import { simulationRandom } from '../random';
 import * as THREE from 'three';
 
 export type SpawnConfig = {
@@ -31,8 +32,8 @@ export const findSpawnPosition = (
   config: SpawnConfig,
 ): THREE.Vector3 | null => {
   for (let attempt = 0; attempt < config.maxAttempts; attempt++) {
-    const randomX = (config.center?.x ?? 0) + (Math.random() * 2 - 1) * config.halfWidth;
-    const randomZ = (config.center?.z ?? 0) + (Math.random() * 2 - 1) * config.halfWidth;
+    const randomX = (config.center?.x ?? 0) + (simulationRandom() * 2 - 1) * config.halfWidth;
+    const randomZ = (config.center?.z ?? 0) + (simulationRandom() * 2 - 1) * config.halfWidth;
     const candidatePos = new THREE.Vector3(randomX, config.y, randomZ);
     const isOccupied = occupiedAreas.some((area) =>
       isTooClose(candidatePos, area.position, area.minDistance),

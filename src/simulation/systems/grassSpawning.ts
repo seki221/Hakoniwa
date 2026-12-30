@@ -1,3 +1,4 @@
+import { simulationRandom } from '../random';
 import * as THREE from 'three';
 import type { GrassBlade } from '../../types/vegetation';
 import type { WaterBasin } from '../../types/waterSource';
@@ -89,7 +90,7 @@ export const createInitialGrassBlades = (
   experiment = false,
 ): GrassBlade[] => {
   const grassBlades: GrassBlade[] = [];
-  const patchSeed = Math.floor(Math.random() * 1_000_000);
+  const patchSeed = Math.floor(simulationRandom() * 1_000_000);
   const cellsPerSide = Math.floor((fieldLimit * 2) / GRASS_CELL_SIZE);
 
   for (let zIndex = 0; zIndex < cellsPerSide; zIndex += 1) {
