@@ -1,4 +1,5 @@
 import type { CreatureState } from '../../types/creature';
+import { moveLoad } from './carrying';
 import { getXZDistance } from './space';
 
 export const MAX_SATIETY = 100;
@@ -15,5 +16,8 @@ export function updateHunger(creature: CreatureState, elapsedGameMinutes: number
 export function spendMovementEnergy(before: CreatureState, after: CreatureState): CreatureState {
   const distance = getXZDistance(before.position, after.position);
   if (!distance) return after;
-  return { ...after, hunger: Math.max(0, after.hunger - distance * MOVEMENT_COST) };
+  const hunger = Math.max(0, after.hunger - distance * MOVEMENT_COST);
+  if (!after.heldItem) return { ...after, hunger };
+  const { load, cost } = moveLoad(after.heldItem, distance, hunger);
+  return { ...after, heldItem: load, hunger: hunger - cost };
 }

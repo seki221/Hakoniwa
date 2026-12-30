@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import records from './fruit-carry-replay.json' with { type: 'json' };
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -11,13 +12,17 @@ try {
   await writeFile(entry, `
     export { createPlantExperiment, createInitialWorld } from ${JSON.stringify(resolve('src/simulation/createInitialWorld.ts'))};
     export { stepWorld } from ${JSON.stringify(resolve('src/simulation/stepWorld.ts'))};
+    export { createPlantReplay, STEPS_PER_DAY } from ${JSON.stringify(resolve('src/simulation/plantReplay.ts'))};
+    export { createWorldObserver } from ${JSON.stringify(resolve('src/simulation/observation.ts'))};
+    export { countShoreGrass } from ${JSON.stringify(resolve('src/simulation/shoreGrass.ts'))};
     export { updateWeather } from ${JSON.stringify(resolve('src/simulation/systems/Weather.ts'))};
   `);
   const bundle = await rolldown({ input: entry, platform: 'node' });
   const file = join(temp, 'model.mjs');
   await bundle.write({ file, format: 'esm' });
   await bundle.close();
-  const { createPlantExperiment, createInitialWorld, stepWorld, updateWeather } = await import(pathToFileURL(file));
+  const { createPlantExperiment, createInitialWorld, stepWorld, updateWeather, createPlantReplay,
+    STEPS_PER_DAY, countShoreGrass, createWorldObserver } = await import(pathToFileURL(file));
 
   function randomStream(seed) {
     return () => ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 2 ** 32);
@@ -80,6 +85,72 @@ try {
   assert.equal(regrown.grassBlades[0].id, classicBlade.id);
   assert.equal(regrown.grassBlades[0].isEdible, true);
   console.log('PASS: grazing, seed budget, dispersal, dormancy, germination, local crowding, expiry and legacy regrowth.');
+
+  // Interleave independent runs and unrelated random draws, as happens during rendering.
+  for (const seed of [97, 42]) {
+    const replay = createPlantReplay(seed);
+    const twin = createPlantReplay(seed);
+    let world = replay.initial;
+    let control = { ...world, creatures: [] };
+    const observer = createWorldObserver(world);
+    let notifications = 0;
+    observer.subscribe(() => { notifications++; });
+    let other = twin.initial;
+    let otherControl = { ...other, creatures: [] };
+    assert.equal(world.grassBlades.length, seed === 97 ? 2742 : 2751);
+    for (let i = 0; i < 20; i++) {
+      const step = replay.step(world, control);
+      ({ world, control } = step);
+      observer.record(world, step.deaths, control.plantEcology, i === 19 ? 'end' : 'batch');
+      Math.random();
+      ({ world: other, control: otherControl } = twin.step(other, otherControl));
+      assert.deepEqual(world.weather, control.weather);
+    }
+    assert.equal(notifications, 0);
+    observer.publish();
+    assert.equal(notifications, 1);
+    assert.equal(observer.getSnapshot().world.time.tick, 20);
+    assert.deepEqual(world, other);
+    assert.deepEqual(control, otherControl);
+    if (!process.argv.includes('--replay')) continue;
+
+    const checkpoints = [36 * STEPS_PER_DAY, 38 * STEPS_PER_DAY, 58512, 54 * STEPS_PER_DAY];
+    const samples = [];
+    const outcomes = { EATEN: 0, SPOILED: 0 };
+    const seen = new WeakSet();
+    const examples = {};
+    let extinction;
+    while (world.time.tick < 54 * STEPS_PER_DAY) {
+      ({ world, control } = replay.step(world, control));
+      for (const creature of world.creatures) {
+        const last = creature.fruitCarryMemory?.last;
+        if (last && !seen.has(last)) {
+          seen.add(last);
+          outcomes[last.outcome]++;
+        }
+        const decision = creature.lastFruitDecision;
+        if (decision?.previous && !examples[decision.previous]) {
+          examples[decision.previous] = { tick: world.time.tick, id: creature.id, ...decision };
+        }
+      }
+      if (!world.creatures.length) extinction ??= world.time.tick;
+      if (checkpoints.includes(world.time.tick)) {
+        const shores = countShoreGrass(world).map(({ plants, seeds }) => [plants, seeds]);
+        samples.push({ tick: world.time.tick, alive: world.creatures.length, shores });
+        console.log('Sample', seed, JSON.stringify(samples.at(-1)));
+      }
+    }
+    console.log('First subsequent decisions', seed, examples);
+    assert.deepEqual(Object.keys(examples).sort(), ['EATEN', 'SPOILED']);
+    assert.deepEqual(outcomes, records[seed].outcomes);
+    assert.deepEqual(samples, records[seed].samples);
+    assert.equal(extinction, undefined);
+    assert.deepEqual([world.creatures.length, world.grassBlades.length, world.grassPopulation.seeds.length,
+      world.populationTotals.births, world.populationTotals.deaths],
+      records[seed].final);
+    console.log('PASS: 54 days', seed);
+  }
+  console.log('PASS: independent replay streams and shared control weather.');
 
   if (process.argv.includes('--compare')) {
     // Even the youngest founder reaches its maximum lifespan within 50 days.

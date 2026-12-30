@@ -118,10 +118,17 @@ function recordActivity(previous: ObservedCreature, creature: CreatureState, wor
     if (creature.cargo) log(`${RESOURCE_LABELS[creature.cargo]}を拾った`);
     else if (before.cargo) log(`${RESOURCE_LABELS[before.cargo]}の運搬を終了`);
   }
-  if (before.carriedFruit && !creature.carriedFruit) {
-    log(creature.state === 'EATING' ? '持っていた実を食べた' : '実を手放した');
-  } else if (!before.carriedFruit && creature.carriedFruit) {
-    log('実を拾って持ち歩く');
+  const decision = creature.lastFruitDecision;
+  if (decision && decision !== before.lastFruitDecision) {
+    const choice = decision.minutes ? `実を持つ予定 · ${decision.minutes}分` : '実をその場で食べた';
+    log(`${choice} · 満腹度 ${decision.satiety.toFixed(1)}`);
+  }
+  const carry = creature.fruitCarryMemory;
+  if (carry && carry !== before.fruitCarryMemory) {
+    const result = carry.last.outcome === 'SPOILED' ? '持っていた実が腐った' : '持っていた実を食べた';
+    log(`${result} · ${Math.round(carry.last.minutes)}分後`);
+  } else if (before.heldItem && !creature.heldItem) {
+    log(creature.state === 'DRINKING' ? '飲水のため実を手放した' : '実を手放した');
   }
   if (creature.avoidTarget && creature.avoidTarget.id !== before.avoidTarget?.id) {
     log(`一時的に迂回 · ${creature.avoidTarget.id}`);

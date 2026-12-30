@@ -53,10 +53,10 @@ export default function CreatureLayer({ creatures, restAreas, onHover, onSelect 
               <ResourceModel kind={creature.cargo} />
             </group>
           )}
-          {creature.carriedFruit && (
+          {creature.heldItem && (
             <mesh position={[0.42, CREATURE_RADIUS - 0.03, 0]} raycast={() => null}>
               <sphereGeometry args={[0.19, 8, 6]} />
-              <meshStandardMaterial color={creature.carriedFruit.food.color} roughness={0.8} />
+              <meshStandardMaterial color={creature.heldItem.item.color} roughness={0.8} />
             </mesh>
           )}
         </mesh>

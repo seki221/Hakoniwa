@@ -109,7 +109,7 @@ export function updatePlantEcology(world: WorldState) {
       // The fruit's ground coordinates are chosen when it forms. The renderer places it in the crown until it drops.
       const dropsAt = now + FRUIT_RIPENING_MINUTES;
       fruits.push({
-        id: `fruit_${nextId++}`, position, color: '#e28b32', nutrition: 55,
+        id: `fruit_${nextId++}`, position, color: '#e28b32', nutrition: 55, weight: 1,
         isAvailable: false, regrowsAt: 0,
         fruit: {
           parentId: tree.id, generation: tree.life.generation + 1, parentX: tree.x, parentZ: tree.z,

@@ -10,13 +10,14 @@ try {
   const entry = join(temp, 'entry.mjs');
   await writeFile(entry, `
     export { createInitialWorld, createPlantExperiment } from ${JSON.stringify(resolve('src/simulation/createInitialWorld.ts'))};
+    export { updateFruitTransport } from ${JSON.stringify(resolve('src/simulation/systems/fruitInteractions.ts'))};
     export { stepWorld, stepPlantComparison } from ${JSON.stringify(resolve('src/simulation/stepWorld.ts'))};
   `);
   const bundle = await rolldown({ input: entry, platform: 'node' });
   const model = join(temp, 'model.mjs');
   await bundle.write({ file: model, format: 'esm' });
   await bundle.close();
-  const { createInitialWorld, createPlantExperiment, stepWorld, stepPlantComparison } = await import(pathToFileURL(model));
+  const { createInitialWorld, createPlantExperiment, stepWorld, stepPlantComparison, updateFruitTransport } = await import(pathToFileURL(model));
 
   let randomState = 42;
   Math.random = () => ((randomState = (Math.imul(randomState, 1664525) + 1013904223) >>> 0) / 2 ** 32);
@@ -69,10 +70,11 @@ try {
   assert.equal(eatenSite.x, released.x);
 
   let carrying = stepWorld(fruitFixture(80), 0.1).world;
-  assert.equal(carrying.creatures[0].carriedFruit.food.id, 'ripe-fruit');
+  assert.equal(carrying.creatures[0].heldItem.item.id, 'ripe-fruit');
   assert.deepEqual(carrying.plantFoods, []);
   for (let i = 0; i < 90; i++) carrying = stepWorld(carrying, 0.1).world;
-  assert.equal(carrying.creatures[0].carriedFruit, undefined);
+  assert.equal(carrying.creatures[0].heldItem, undefined);
+  assert.equal(carrying.creatures[0].fruitCarryMemory, undefined, 'putting down a fresh fruit is neutral');
   assert.equal(carrying.plantFoods[0].id, 'ripe-fruit');
   assert.ok(carrying.plantFoods[0].position.x > 5, 'dropped fruit keeps its identity and moves with the animal');
   assert.equal(carrying.plantFoods[0].fruit.decaysAt, fruitLife.decaysAt);
@@ -130,11 +132,74 @@ try {
   }, 0.1).world.creatures[0];
   assert.notEqual(retry.lastForageChoice.appearance, 'SEED');
   let heldMeal = stepWorld(fruitFixture(60), 0.1).world;
-  assert.ok(heldMeal.creatures[0].carriedFruit);
+  assert.ok(heldMeal.creatures[0].heldItem);
   assert.equal(heldMeal.creatures[0].tasteMemory, undefined, 'pickup alone is not a meal');
   for (let i = 0; i < 90; i++) heldMeal = stepWorld(heldMeal, 0.1).world;
   assert.equal(heldMeal.creatures[0].tasteMemory.FRUIT.count, 1);
   assert.ok(heldMeal.creatures[0].tasteMemory.FRUIT.meanGain < 55, 'memory measures actual satiety gain at the cap');
+  // One actual meal after walking, one fruit that expires along the way.
+  const saved = heldMeal.creatures[0].fruitCarryMemory;
+  assert.equal(saved.meals, 1);
+  assert.equal(saved.last.gain, heldMeal.creatures[0].tasteMemory.FRUIT.lastGain);
+  assert.ok(saved.last.extraCost > 0 && Math.abs(saved.last.minutes - 80) < 1e-6);
+  let old = fruitFixture(60);
+  old.plantFoods[0].fruit = { ...fruitLife, dropsAt: -140, decaysAt: 40 };
+  for (let i = 0; i < 50 && !old.creatures[0].fruitCarryMemory; i++) old = stepWorld(old, 0.1).world;
+  const lost = old.creatures[0].fruitCarryMemory;
+  assert.equal(lost.spoiled, 1);
+  assert.equal(lost.meals, 0);
+  assert.equal(lost.last.gain, 0);
+  assert.ok(lost.last.extraCost > 0);
+  assert.equal(old.creatures[0].heldItem, undefined);
+  assert.equal(old.creatures[0].tasteMemory, undefined);
+  assert.deepEqual(old.plantEcology.seeds.map(s => [s.id, s.route]), [['ripe-fruit', 'CARRIED']]);
+
+  // Reset every other difference including taste, thirst, position, age and fruit freshness.
+  const tryAgain = (memory, hunger = 60) => {
+    const scene = fruitFixture(hunger);
+    scene.creatures[0].fruitCarryMemory = memory;
+    scene.plantFoods[0].id = 'second-fruit';
+    return stepWorld(scene, 0.1).world.creatures[0];
+  };
+  const helped = tryAgain(saved);
+  const spoiled = tryAgain(lost);
+  assert.equal(helped.heldItem.item.id, 'second-fruit');
+  assert.ok(helped.lastFruitDecision.minutes > 80);
+  assert.equal(tryAgain(undefined).lastFruitDecision.minutes, 80);
+  assert.equal(spoiled.state, 'EATING');
+  assert.equal(spoiled.heldItem, undefined);
+  assert.equal(spoiled.fruitCarryMemory, lost, 'immediate meals do not reward carrying');
+  assert.equal(spoiled.tasteMemory.FRUIT.count, 1);
+  assert.equal(helped.lastFruitDecision.satiety, spoiled.lastFruitDecision.satiety);
+  assert.equal(tryAgain(saved, 20).state, 'EATING');
+  const shorter = tryAgain(lost, 78);
+  assert.ok(shorter.heldItem && shorter.lastFruitDecision.minutes > 0 && shorter.lastFruitDecision.minutes < 80);
+  const expired = fruitFixture(60);
+  expired.plantFoods[0].fruit = { ...fruitLife, dropsAt: -179, decaysAt: 1 };
+  const tooLate = stepWorld(expired, 0.1).world;
+  assert.equal(tooLate.creatures[0].heldItem, undefined);
+  assert.equal(tooLate.creatures[0].fruitCarryMemory, undefined);
+  assert.equal(tooLate.creatures[0].tasteMemory, undefined);
+  assert.equal(tooLate.plantEcology.seeds[0].route, 'FALLEN');
+  const light = tryAgain(undefined);
+  const loadTest = fruitFixture(60);
+  loadTest.plantFoods[0].weight = 2;
+  const heavy = stepWorld(loadTest, 0.1).world.creatures[0];
+  const walk = c => stepWorld({ ...loadTest, plantFoods: [], creatures: [c] }, 0.1).world.creatures[0];
+  assert.equal(heavy.heldItem.extraCost, 0);
+  assert.ok(walk(heavy).hunger < walk(light).hunger);
+  assert.equal(walk(heavy).heldItem.extraCost, 2 * walk(light).heldItem.extraCost);
+  const drinkingWorld = { ...loadTest, plantFoods: [] };
+  const dropped = updateFruitTransport({ ...light, state: 'DRINKING' }, drinkingWorld);
+  assert.equal(dropped.heldItem, undefined);
+  assert.equal(dropped.fruitCarryMemory, undefined);
+  assert.equal(drinkingWorld.plantFoods.length, 1);
+  assert.equal(drinkingWorld.plantFoods[0].fruit.decaysAt, fruitLife.decaysAt);
+  console.log('Same fresh fruit after different outcomes:', JSON.stringify({
+    saved: saved.last, lost: lost.last, nextAfterMeal: helped.lastFruitDecision,
+    nextAfterSpoilage: spoiled.lastFruitDecision, afterSpoilageAt78: shorter.lastFruitDecision,
+  }));
+
   console.log('Matched food choice:', afterGrass.targetFoodId, '/', afterFruit.targetFoodId, '; hard seed gain: 0');
 
   const legacy = createInitialWorld();
@@ -157,7 +222,7 @@ try {
     const next = stepPlantComparison(trial, world, 0.1);
     trial = next.world;
     world = next.control;
-    for (const creature of trial.creatures) if (creature.carriedFruit) picked.add(creature.carriedFruit.food.id);
+    for (const creature of trial.creatures) if (creature.heldItem) picked.add(creature.heldItem.item.id);
     for (const seed of trial.plantEcology.seeds) if (seed.route !== 'FALLEN') dispersed.add(seed.id);
     for (const food of world.plantFoods) {
       if (!food.isAvailable) attached.add(food.id);

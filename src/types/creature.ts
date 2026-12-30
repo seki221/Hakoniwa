@@ -35,6 +35,21 @@ export type CreatureStaminaProfile = {
   restRecoveryRate: number;
 };
 
+export type HeldItem<T> = {
+  item: T;
+  weight: number;
+  pickedUpAt: number;
+  carryUntil: number;
+  extraCost: number;
+};
+
+export type FruitCarryMemory = {
+  meals: number;
+  spoiled: number;
+  totalNetGain: number;
+  last: { outcome: 'EATEN' | 'SPOILED'; minutes: number; gain: number; extraCost: number };
+};
+
 export type FoodAppearance = 'GRASS' | 'FRUIT' | 'SEED';
 export type TasteMemory = Partial<Record<FoodAppearance, { count: number; meanGain: number; lastGain: number }>>;
 export type ForageChoice = { id: string; appearance: FoodAppearance; unfamiliar: boolean };
@@ -64,7 +79,9 @@ export type CreatureState = {
   homeRestSeconds?: number;
   movingToHomeId?: string;
   cargo?: ResourceKind;
-  carriedFruit?: { food: PlantFood; carryUntil: number };
+  heldItem?: HeldItem<PlantFood>;
+  fruitCarryMemory?: FruitCarryMemory;
+  lastFruitDecision?: { satiety: number; minutes: number; previous?: FruitCarryMemory['last']['outcome'] };
   gutSeeds?: { id: string; lineage: FruitLineage; releaseAt: number }[];
   targetResourceId?: string;
   followingParentId?: string;

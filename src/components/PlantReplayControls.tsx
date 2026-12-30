@@ -31,7 +31,7 @@ function ShoreRecords({ tick }: { tick: number }) {
           <tr><th>生存</th><td>{a.alive}体</td><td>{b.alive}体</td></tr>
         </tbody>
       </table>
-      <p className="observation-note">記録の日付を選んでも、今の世界は進みません。</p>
+      <p className="observation-note">持ち歩きの学習を導入する前の記録です。記録の日付を選んでも現在の実験には影響しません。</p>
     </details>
   );
 }

@@ -47,6 +47,7 @@ export type PlantFood = {
   position: THREE.Vector3;
   color: string;
   nutrition: number;
+  weight?: number;
   isAvailable: boolean;
   regrowsAt: number;
   fruit?: FruitLineage & { dropsAt: number; decaysAt: number; carried?: true };

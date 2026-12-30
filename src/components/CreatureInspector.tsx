@@ -17,6 +17,7 @@ import { foodThreshold } from '../simulation/systems/foodSeeking';
 import { waterThreshold } from '../simulation/systems/waterSeeking';
 import { getXZDistance } from '../simulation/systems/space';
 import { isInRestArea } from '../simulation/systems/restAreas';
+import { FruitCarryDetails } from './FruitCarryComparison';
 import { BehaviorLabel, EventList } from './ObservationHud';
 
 type InspectorProps = {
@@ -86,6 +87,7 @@ export const CreatureInspectorPanel = memo(function CreatureInspectorPanel({
         <StatusMeter label="満腹度" value={c.hunger} />
         <StatusMeter label="渇き" value={c.thirst} warning />
         <div className="creature-reason"><strong>行動の読み取り（状態から推定）</strong><p>{describeCreatureBehavior(c)}</p></div>
+        {snapshot.world.plantEcology && <FruitCarryDetails creature={c} />}
         {snapshot.world.plantEcology && <div className="creature-reason">
           <strong>採食の経験</strong>
           {c.lastForageChoice && <p>直近に選んだもの：{FOOD_LABELS[c.lastForageChoice.appearance]}
@@ -131,7 +133,7 @@ export const CreatureInspectorPanel = memo(function CreatureInspectorPanel({
           <dt>食料の目標</dt><dd>{c.targetFoodId ?? 'なし'}</dd>
           {shelter && <><dt>雨宿り先</dt><dd>{shelter.id}{shelterDistance !== undefined && ` · 残り ${shelterDistance.toFixed(2)} 単位`}</dd></>}
           {c.cargo && <><dt>持ち物</dt><dd>{RESOURCE_LABELS[c.cargo]}</dd></>}
-          {c.carriedFruit && <><dt>持ち物</dt><dd>木の実</dd></>}
+          {c.heldItem && <><dt>持ち物</dt><dd>木の実</dd></>}
           {Boolean(c.gutSeeds?.length) && <><dt>体内に残った種</dt><dd>{c.gutSeeds?.length}個</dd></>}
           {c.targetResourceId && <><dt>採集先</dt><dd>{c.targetResourceId}</dd></>}
           {c.followingParentId && <><dt>追っている親</dt><dd>{c.followingParentId}</dd></>}

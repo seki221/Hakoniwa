@@ -3,6 +3,7 @@ import type { CreatureState } from '../types/creature';
 import type { RestArea } from '../types/restArea';
 import { ConnectionOverlay, type ConnectionStatus } from './ConnectionOverlay';
 import RainRestComparison from './RainRestComparison';
+import FruitCarryComparison from './FruitCarryComparison';
 import ForagingComparison from './ForagingComparison';
 import GenerationComparison from './GenerationComparison';
 import PlantReplayControls, { type PlaybackProps } from './PlantReplayControls';
@@ -122,6 +123,7 @@ export default function ObservationHud({ observer, status, errorMessage, onSelec
         {ecology ? '現在、生き物は0体です。植物の変化は続きます。' : '現在、生物は0体です。保存された箱庭を読み込んでおり、再読み込みでは初期個体を追加しません。'}
       </p>}
       <p className="observation-note">気になる生き物をクリックして、足取りと行動履歴を追えます。</p>
+      {ecology && <FruitCarryComparison creatures={creatures} onSelect={onSelect} />}
       {ecology && <ForagingComparison creatures={creatures} onSelect={onSelect} />}
       {ecology && <RainRestComparison creatures={creatures} onSelect={onSelect} />}
       {generations && <GenerationComparison {...generations} trees={plants} />}

@@ -75,7 +75,7 @@ function act(
   const { time, weather, trees, restAreas, waterBasins, waterSources } = world;
   const limit = world.fieldLimit ?? LEGACY_FIELD_LIMIT;
   const needsWater = shouldCreatureSeekWater(previous);
-  const needsFood = !previous.carriedFruit && (shouldCreatureSeekFood(previous)
+  const needsFood = !previous.heldItem && (shouldCreatureSeekFood(previous)
     || (world.plantEcology && world.plantFoods.some((food) => canPickNearbyFruit(previous, food))));
   const home = needsWater || needsFood ? undefined : getRestAreaForReturn(previous, restAreas);
   const resting = shouldKeepResting(previous);
@@ -104,7 +104,7 @@ function act(
   if (needsWater) {
     return updateCreatureWaterBehavior(creature, neighbors, waterBasins, waterSources, water, limit, delta, world);
   }
-  if (creature.carriedFruit) {
+  if (creature.heldItem) {
     const eating = eatCarriedFruit(creature, world);
     if (eating) return eating;
   }
