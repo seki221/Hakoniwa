@@ -5,6 +5,7 @@ import { ConnectionOverlay, type ConnectionStatus } from './ConnectionOverlay';
 import RainRestComparison from './RainRestComparison';
 import ForagingComparison from './ForagingComparison';
 import GenerationComparison from './GenerationComparison';
+import PlantReplayControls, { type PlaybackProps } from './PlantReplayControls';
 import PlantComparison from './PlantComparison';
 import {
   BEHAVIOR_LABELS, DEATH_CAUSE_LABELS, formatWorldTime, getRestAppearance, type ObservationEvent, type WorldObserver,
@@ -39,7 +40,7 @@ export function EventList({ events }: { events: ObservationEvent[] }) {
                 <span>{event.causes ? '死亡時' : '最終観察時'}の行動: <BehaviorLabel creature={creature} /></span>
                 <span>渇き {creature.thirst.toFixed(1)} · 満腹度 {creature.hunger.toFixed(1)}</span>
                 <span>スタミナ {creature.stamina.toFixed(1)} / {creature.staminaProfile.maxStamina}</span>
-                <span>年齢 / 寿命 {creature.age.toFixed(1)} / {creature.lifeExpectancy.toFixed(1)} 実秒</span>
+                <span>年齢 / 寿命 {creature.age.toFixed(1)} / {creature.lifeExpectancy.toFixed(1)} 秒（通常速度）</span>
               </>
             )}
           </li>
@@ -49,14 +50,14 @@ export function EventList({ events }: { events: ObservationEvent[] }) {
   ) : <p className="observation-note">観察開始後の記録はまだありません。</p>;
 }
 
-type ObservationHudProps = {
+type ObservationHudProps = PlaybackProps & {
   observer: WorldObserver;
   status: ConnectionStatus;
   errorMessage?: string;
   onSelect: (key: string) => void;
 };
 
-export default function ObservationHud({ observer, status, errorMessage, onSelect }: ObservationHudProps) {
+export default function ObservationHud({ observer, status, errorMessage, onSelect, ...playback }: ObservationHudProps) {
   const [isOpen, setIsOpen] = useState(true);
   const contentId = useId();
   const { world, creatures, events, plantControl, generations } = useSyncExternalStore(observer.subscribe, observer.getSnapshot);
@@ -67,7 +68,7 @@ export default function ObservationHud({ observer, status, errorMessage, onSelec
   return (
     <aside className={`observation-hud${isOpen ? '' : ' observation-hud--collapsed'}`} aria-label="箱庭の観察">
       <div className="observation-hud__heading">
-        {isOpen && <><span>HAKONIWA</span><span>観察</span></>}
+        {isOpen && <><span>HAKONIWA</span><span>{ecology ? '植物の実験 · 保存なし' : '保存世界'}</span></>}
         <button
           type="button"
           className="observation-hud__toggle"
@@ -96,7 +97,7 @@ export default function ObservationHud({ observer, status, errorMessage, onSelec
       </div>
       {ecology ? (
         <div className="observation-weather">
-          <strong>植物の実験世界</strong>
+          <PlantReplayControls world={world} {...playback} />
           <span>成木 {plants.length - seedlings} · 苗 {seedlings} · 落ちた実 {world.plantFoods.filter((food) => food.isAvailable).length} / 全{world.plantFoods.length} · 木の種 {ecology.seeds.length}</span>
           <span>木の発芽 {ecology.germinations} · 枯死 {ecology.deaths}（累計）</span>
           {world.grassPopulation && <>
@@ -104,12 +105,13 @@ export default function ObservationHud({ observer, status, errorMessage, onSelec
             <span>草の発芽 {world.grassPopulation.germinations}株 · 食べられた草 {world.grassPopulation.grazed}株（累計）</span>
             <span>草の到達世代 {world.grassPopulation.maxGeneration}（初期は0）</span>
           </>}
-          <span>この実験はページを開いている間だけ進みます。再読み込みで最初から始まります。</span>
+          <span>草は種から増えます。再読み込みで実験をやり直します。</span>
           <a className="observation-world-link" href="?">保存された箱庭へ戻る</a>
         </div>
       ) : (
         <>
           <ConnectionOverlay status={status} errorMessage={errorMessage} />
+          <p className="observation-note">ここでは食べられた草が同じ場所に生え直します。実験世界では種から育ちます。</p>
           <a className="observation-world-link" href="?world=plant-experiment">植物の実験世界を開く（保存なし）</a>
         </>
       )}
@@ -119,6 +121,7 @@ export default function ObservationHud({ observer, status, errorMessage, onSelec
       {creatures.length === 0 && <p className="observation-note">
         {ecology ? '現在、生き物は0体です。植物の変化は続きます。' : '現在、生物は0体です。保存された箱庭を読み込んでおり、再読み込みでは初期個体を追加しません。'}
       </p>}
+      <p className="observation-note">気になる生き物をクリックして、足取りと行動履歴を追えます。</p>
       {ecology && <ForagingComparison creatures={creatures} onSelect={onSelect} />}
       {ecology && <RainRestComparison creatures={creatures} onSelect={onSelect} />}
       {generations && <GenerationComparison {...generations} trees={plants} />}
