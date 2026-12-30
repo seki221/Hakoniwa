@@ -1,22 +1,38 @@
-<h1 align="center">
+# Hakoniwa ｜ Imaginary World（仮題）
+<!-- <h1 align="center">
 
-<code>[Imaginary World](https://hakoniwa-inky.vercel.app/)</code>(仮題)</h1>
+<code>[Imaginary World](https://hakoniwa-inky.vercel.app/)</code>(仮題)
+</h1> -->
 
+[箱庭を開く](https://hakoniwa-inky.vercel.app/) · [保存なしで植物の実験を始める](https://hakoniwa-inky.vercel.app/?world=plant-experiment)
 
+生き物が食べ物や水を探して歩き、その足取りが次の世代の景色をどう変えるかを眺めるサンドボックスシュミレーター（箱庭）です。金魚鉢をのぞくように、気になる一体を追ってみてください。集落が育つことも、生き物が姿を消すことも、観察する結果の一つです。
 
-## 本作について
-箱庭型の生物の行動シミュレーションを用途に制作しています
-プレイヤーの概念は持ちません、さながら金魚鉢を眺めるごとく画面の中の生き物や風景の移り変わりを観察するものとなります
+## 一体を追ってみる
 
-## 作成環境
-- <code>[@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react)</code>：<code>8.1.0 </code>
- <!-- uses [Oxc](https://oxc.rs) -->
-- <code>[@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc)</code>
-<!-- uses [SWC](https://swc.rs/) -->
-- <code>node</code>：<code>v22.22.2</code>
-- <code>typescript</code>：<code>6.0.2</code>
-- <code>[React](https://ja.react.dev)</code>：<code>19.2.7 </code>
-- <code>[Three](https://threejs.org)</code>：<code>0.185.1</code>
-- <code>[React Three Fiber](https://r3f.docs.pmnd.rs/getting-started/introduction)</code>：<code>9.6.1</code>
-- <code>[React-three/drei](https://github.com/pmndrs/drei)</code>：<code>10.7.7.4</code>
-- <code>[React-three/rapier](https://github.com/pmndrs/react-three-rapier)</code>：<code>2.2.0</code>
+1. 生き物をクリックするか、観察モニターの「個体一覧」から選びます。画面にその個体の足取りが残ります。
+2. 水場に向かったら、渇きや満腹度、覚えている水場と行動履歴を見比べます。水を飲んだあとはどこで食べ物を見つけるでしょうか。
+3. 植物の実験では「採食の経験を比べる」「雨宿りの経験を比べる」から、別の個体が同じ状況でどこに向かったかを調べられます。固定を解除するには Esc を押します。
+
+## 二つの世界
+
+| 世界 | 観察できること | 次に開いたとき |
+| --- | --- | --- |
+| 保存世界 | 同じ場所に生え直す草、巣への運搬や屋根づくり | 同じブラウザ・同じURLで、最後に保存された状態から続きます |
+| 植物の実験世界 | 種から増える草や木、実を運ぶ生き物、個体ごとの経験、子に伝わる性質 | 保存世界には影響せず、最初から実験をやり直します |
+
+実験世界では巣や建築を省いています。どちらも画面を閉じている間は進みません。保存世界は定期保存のため、閉じる直前の変化が残らない場合があります。
+
+## 水辺の草を比べる
+
+まず植物の実験で「前回の観測記録を比べる」を開き、36日、38日、40.63日、54日を選んでみてください。配置97と42で、南西の池に残った草と発芽待ちの種を並べて見られます。記録の日付を変えても、今いる生き物には影響しません。
+
+「配置97」「配置42」を選ぶと、その条件で新しく計算を始めます。今回の結果と前回の記録は別々に表示されます。ブラウザと記録を取った環境では、同じ配置でも生存数などに差が出ることがあります。
+
+日数は初日の朝8時からの経過です。指定時点まで順番に計算して止まるので、端末によって時間がかかります。同じ配置を選び直すと初期状態と天気の流れも再現します。「ランダム」では毎回新しい条件で始まります。
+
+## 手元で試す
+
+Node.js 22.22.2 で動作確認しています。リポジトリで `npm ci`、`npm run dev` の順に実行し、表示されたURLの末尾に `?world=plant-experiment` を付けると保存先の設定なしで試せます。保存世界には Supabase の設定が必要です。
+
+[作品の方針](docs/VISION.md) · [世界の更新規則](docs/WORLD_RULES.md) · [検証候補](docs/ROADMAP.md) · [使用ライブラリとバージョン](package.json)
