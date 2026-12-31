@@ -25,3 +25,5 @@
 1. プロジェクト直下で `node work/verify-shared-places.mjs` を実行。個体の経験差、視界外の相手の位置に依存しないこと、記憶の失効、欲求優先、保存世界での無効化を確認。
 2. `node work/compare-fruit-carry.mjs --places` で3条件を再生。出力は一時ディレクトリに約330 MB。前回の2条件は記録だけ有効にして行動に使わない。各条件の *-pairs.json の experience は経過分、個体、learn（記録）・recall（想起）・return（本人の再訪）、元の記録分、x、z、満腹度差、渇き軽減、休息時体力差。
 3. `node work/shared-place-report.mjs <出力先>` で毎分の記録から再訪を集計し、画面用の[抜粋](../../src/components/sharedPaths42.json)と照合する。末尾に `--write` を付けると抜粋を更新する。規則を変える場合は画面の説明、時刻、範囲も再確認する。
+
+[6配置での再訪頻度と到達世代の比較](place-layouts.md)では同じ定義を全組に適用し、108日まで追跡した。
