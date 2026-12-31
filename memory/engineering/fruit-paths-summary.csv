@@ -1,0 +1,7 @@
+layout,mode,creature,birthMinute,deathMinute,generation,meals,parentTrees,treeEntries,reentriesAfterParentMeal,fruitPursuits,pursuitsChangedAtStart,sharedPlaceChoices
+97,record,creature_39,39233,78301,1,13,11,179,12,30,0,0
+97,recall,creature_20,2354,66576,1,5,5,254,4,30,3,148
+173,recall,creature_0,62748,113224,4,32,28,296,33,80,0,39
+173,recall,creature_3,76986,78645,4,0,0,10,0,5,0,0
+173,recall,creature_3,83132,109063,4,15,14,165,12,42,0,22
+173,recall,creature_1,104870,136455,5,19,16,238,21,72,0,0
