@@ -28,7 +28,7 @@ try {
   let ordinaryFound = false, longFound = false;
   for (let minute = 1; minute <= 20 * 1440; minute++) {
     const sky = withRandomSource(weather, () => updateWeather(world.weather, 1));
-    world = withRandomSource(actions, () => stepWorld(world, 0.1, sky, 'record')).world;
+    world = withRandomSource(actions, () => stepWorld(world, 0.1, sky, 'recall')).world;
     for (const tree of world.trees) {
       assert.equal(getTreeLifespan(tree), getTreeLifespan(JSON.parse(JSON.stringify(tree))));
       if (getTreeLifespan(tree) === ORDINARY_TREE_LIFESPAN) ordinaryFound = true;
@@ -47,7 +47,7 @@ try {
     }
   }
   assert(ordinaryFound && longFound && firstAppearance.size > 0);
-  console.log(JSON.stringify({ seed: 97, days: 20,
+  console.log(JSON.stringify({ seed: 97, mode: 'recall', days: 20,
     trees: [...firstAppearance].map(([id, minute]) => ({ id, firstDay: minute / 1440, ...observations.get(id) })) }, null, 2));
 } finally {
   await rm(directory, { recursive: true, force: true });
