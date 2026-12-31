@@ -4,6 +4,7 @@ import { useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import { getDeterministicUnitValue, getTerrainHeightAtPosition } from '../simulation/systems/environment';
 import { getShelters, ROOF_HEIGHT, TREE_CANOPY_RADIUS, TREE_CROWN_HEIGHT } from '../simulation/systems/rainShelter';
+import { getTreeSize } from '../simulation/systems/treeGrowth';
 import { MAX_REST_AREAS } from '../simulation/systems/restAreas';
 import type { WorldState } from '../types/world';
 import { CLOUD_BASE_HEIGHT } from '../scene/weatherScenery';
@@ -23,7 +24,7 @@ const vertexShader = /* glsl */ `
   uniform float uSnow;
   uniform float uNear;
   uniform float uCloudBase;
-  uniform vec3 uCanopies[${MAX_CANOPIES}];
+  uniform vec4 uCanopies[${MAX_CANOPIES}];
   uniform int uCanopyCount;
   varying float vOpacity;
   varying vec2 vDirection;
@@ -61,10 +62,10 @@ const vertexShader = /* glsl */ `
     float belowCloud = 1.0 - smoothstep(uCloudBase - 6.0, uCloudBase, world.y);
     for (int i = 0; i < ${MAX_CANOPIES}; i++) {
       if (i >= uCanopyCount) break;
-      vec3 canopy = uCanopies[i];
+      vec4 canopy = uCanopies[i];
       float timeBelow = (canopy.y - world.y) / max(0.1, -uVelocity.y);
       vec2 crossing = world.xz - timeBelow * uVelocity.xz;
-      if (timeBelow > 0.0 && length(crossing - canopy.xz) < ${TREE_CANOPY_RADIUS.toFixed(2)}) {
+      if (timeBelow > 0.0 && length(crossing - canopy.xz) < canopy.w) {
         belowCloud = 0.0;
       }
     }
@@ -115,10 +116,13 @@ function PrecipitationField({ weather, trees, restAreas, waterBasins, near }: Pr
   const shelters = useMemo(() => getShelters(trees ?? [], restAreas ?? []), [trees, restAreas]);
   const canopies = useMemo(() => Array.from({ length: MAX_CANOPIES }, (_, index) => {
     const shelter = shelters[index];
-    if (!shelter) return new THREE.Vector3();
+    if (!shelter) return new THREE.Vector4();
     const { x, z } = shelter;
-    const height = shelter.id.startsWith('roof_') ? ROOF_HEIGHT : TREE_CROWN_HEIGHT;
-    return new THREE.Vector3(x, getTerrainHeightAtPosition(x, z, waterBasins) + height, z);
+    const roof = shelter.id.startsWith('roof_');
+    const size = getTreeSize(shelter);
+    const height = roof ? ROOF_HEIGHT : TREE_CROWN_HEIGHT * size.height;
+    const radius = TREE_CANOPY_RADIUS * (roof ? 1 : size.crown);
+    return new THREE.Vector4(x, getTerrainHeightAtPosition(x, z, waterBasins) + height, z, radius);
   }), [shelters, waterBasins]);
 
   const uniforms = useMemo(() => ({

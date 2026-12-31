@@ -1,4 +1,5 @@
 import { useId, useState, useSyncExternalStore } from 'react';
+import { getTreeSize } from '../simulation/systems/treeGrowth';
 import type { CreatureState } from '../types/creature';
 import type { RestArea } from '../types/restArea';
 import { ConnectionOverlay, type ConnectionStatus } from './ConnectionOverlay';
@@ -99,7 +100,7 @@ export default function ObservationHud({ observer, status, errorMessage, onSelec
       {ecology ? (
         <div className="observation-weather">
           <PlantReplayControls world={world} {...playback} />
-          <span>成木 {plants.length - seedlings} · 苗 {seedlings} · 落ちた実 {world.plantFoods.filter((food) => food.isAvailable).length} / 全{world.plantFoods.length} · 木の種 {ecology.seeds.length}</span>
+          <span>成木 {plants.length - seedlings} · 大木 {plants.filter((tree) => getTreeSize(tree).crown > 1.3).length} · 苗 {seedlings} · 落ちた実 {world.plantFoods.filter((food) => food.isAvailable).length} / 全{world.plantFoods.length} · 木の種 {ecology.seeds.length}</span>
           <span>木の発芽 {ecology.germinations} · 枯死 {ecology.deaths}（累計）</span>
           {world.grassPopulation && <>
             <span>食べられる草 {world.grassBlades.length}株 · 草の種 {world.grassPopulation.seeds.length}粒</span>

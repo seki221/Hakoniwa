@@ -1,3 +1,4 @@
+import { getTreeSize } from './treeGrowth';
 import { simulationRandom } from '../random';
 import * as THREE from 'three';
 import { getMaturityAge, type CreatureState } from '../../types/creature';
@@ -125,7 +126,7 @@ const getMovementObstacles = (
   }
   if (options.context) {
     for (const tree of options.context.trees) {
-      if (!tree.life || tree.life.growth >= 0.5) include(tree, CREATURE_RADIUS + 0.25 * (tree.life?.growth ?? 1));
+      if (!tree.life || tree.life.growth >= 0.5) include(tree, CREATURE_RADIUS + 0.25 * (tree.life?.growth ?? 1) * getTreeSize(tree).trunk);
     }
     for (const resource of options.context.resources) {
       if (resource.kind === 'STONE') include(resource, CREATURE_RADIUS + 0.5);

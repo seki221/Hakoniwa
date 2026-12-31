@@ -5,6 +5,7 @@ import type { WorldState } from '../../types/world';
 import { recoverRestingCreature } from './fatigue';
 import { updateCreatureMovingTowardPosition, type MovementContext } from './movement';
 import { TREE_CANOPY_RADIUS } from './rainShelter';
+import { getTreeSize } from './treeGrowth';
 import { getXZDistance } from './space';
 
 const CANOPY_EXPOSURE = 0.08;
@@ -27,7 +28,7 @@ export function updateRainExperience(
   if (!raining && !previous?.wetness && previous?.exposure === undefined) return creature;
 
   const position = creature.position;
-  const covered = raining && canopies.some((tree) => getXZDistance(position, tree) < TREE_CANOPY_RADIUS);
+  const covered = raining && canopies.some((tree) => getXZDistance(position, tree) < TREE_CANOPY_RADIUS * getTreeSize(tree).crown);
   const exposure = raining ? (covered ? CANOPY_EXPOSURE : 1) : undefined;
   const wetting = (exposure ?? 0) * weather.precipitation * 0.32;
   const drying = weather.condition === 'SUNNY' ? 0.12 : 0.06;

@@ -1,4 +1,5 @@
 import { memo } from 'react';
+import { getTreeSize } from '../simulation/systems/treeGrowth';
 import { getTerrainHeightAtPosition } from '../simulation/systems/environment';
 import type { PlantFood, PlantSeed, Tree } from '../types/vegetation';
 import type { WaterBasin } from '../types/waterSource';
@@ -16,11 +17,12 @@ export default memo(function PlantFoodLayer({ plantFoods, trees, seeds, waterBas
       {plantFoods.map((food) => {
         const parent = !food.isAvailable && food.fruit && trees?.find((tree) => tree.id === food.fruit?.parentId);
         if (!food.isAvailable && !parent) return null;
-        const position = parent
+        const size = parent && getTreeSize(parent);
+        const position = parent && size
           ? [
-            parent.x + Math.sign(food.position.x - parent.x) * 1.35,
-            getTerrainHeightAtPosition(parent.x, parent.z, waterBasins) + 2.72,
-            parent.z + Math.sign(food.position.z - parent.z) * 0.6,
+            parent.x + Math.sign(food.position.x - parent.x) * 1.35 * size.crown,
+            getTerrainHeightAtPosition(parent.x, parent.z, waterBasins) + 2.72 * size.height,
+            parent.z + Math.sign(food.position.z - parent.z) * 0.6 * size.crown,
           ] as const
           : food.position;
         return (

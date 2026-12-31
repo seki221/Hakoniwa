@@ -5,9 +5,9 @@ import { getDeterministicUnitValue, sampleEnvironmentAt } from './environment';
 import { TREE_CANOPY_RADIUS } from './rainShelter';
 import { getXZDistance, LEGACY_FIELD_LIMIT } from './space';
 import { inheritRate } from './inheritance';
+import { getTreeLifespan } from './treeGrowth';
 
 const UPDATE_MINUTES = 30;
-const TREE_LIFESPAN_MINUTES = 4_320;
 const FRUIT_RIPENING_MINUTES = 120;
 const FRUIT_DECAY_MINUTES = 180;
 const SEED_LIFESPAN_MINUTES = 720;
@@ -91,7 +91,7 @@ export function updatePlantEcology(world: WorldState) {
     const growthRate = tree.life.growthRate ?? 1;
     const maintenance = 0.022 + (growthRate - 1) * 0.06;
     let reserves = Math.min(2, tree.life.reserves + light * water * 0.52 - maintenance);
-    if (reserves <= 0 || age >= TREE_LIFESPAN_MINUTES) {
+    if (reserves <= 0 || age >= getTreeLifespan(tree)) {
       deaths++;
       continue;
     }

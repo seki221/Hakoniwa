@@ -1,6 +1,7 @@
 import { memo } from 'react';
 import { getTerrainHeightAtPosition } from '../simulation/systems/environment';
 import { TREE_CANOPY_RADIUS, TREE_CROWN_HEIGHT } from '../simulation/systems/rainShelter';
+import { getTreeSize } from '../simulation/systems/treeGrowth';
 import type { Tree } from '../types/vegetation';
 import type { WaterBasin } from '../types/waterSource';
 
@@ -13,21 +14,24 @@ const foliage = [
 ] as const;
 
 export default memo(function TreeLayer({ trees, waterBasins }: { trees: Tree[]; waterBasins: WaterBasin[] }) {
-  return trees.map((tree, index) => (
-    <group key={tree.id} name={tree.id} position={[tree.x, getTerrainHeightAtPosition(tree.x, tree.z, waterBasins), tree.z]}
-      scale={tree.life?.growth ?? 1} rotation={[0, tree.life ? (tree.x + tree.z) * 0.35 : index * 2.4, 0]}>
-      <mesh position={[0, 1.38, 0]} castShadow receiveShadow raycast={() => null}>
-        <cylinderGeometry args={[0.14, 0.25, 2.8, 9]} />
-        <meshStandardMaterial color="#624b37" roughness={1} />
-      </mesh>
-      <group position={[0, TREE_CROWN_HEIGHT, 0]} scale={[TREE_CANOPY_RADIUS / 2, 1, TREE_CANOPY_RADIUS / 2]}>
-        {foliage.map(([x, y, z, sx, sy, sz, color]) => (
-          <mesh key={color} position={[x, y, z]} scale={[sx, sy, sz]} castShadow receiveShadow raycast={() => null}>
-            <icosahedronGeometry args={[1, 2]} />
-            <meshStandardMaterial color={color} roughness={0.95} flatShading />
-          </mesh>
-        ))}
+  return trees.map((tree, index) => {
+    const size = getTreeSize(tree);
+    return (
+      <group key={tree.id} name={tree.id} position={[tree.x, getTerrainHeightAtPosition(tree.x, tree.z, waterBasins), tree.z]}
+        scale={[(tree.life?.growth ?? 1), (tree.life?.growth ?? 1) * size.height, (tree.life?.growth ?? 1)]} rotation={[0, tree.life ? (tree.x + tree.z) * 0.35 : index * 2.4, 0]}>
+        <mesh position={[0, 1.38, 0]} scale={[size.trunk, 1, size.trunk]} castShadow receiveShadow raycast={() => null}>
+          <cylinderGeometry args={[0.14, 0.25, 2.8, 9]} />
+          <meshStandardMaterial color="#624b37" roughness={1} />
+        </mesh>
+        <group position={[0, TREE_CROWN_HEIGHT, 0]} scale={[TREE_CANOPY_RADIUS * size.crown / 2, size.crownHeight, TREE_CANOPY_RADIUS * size.crown / 2]}>
+          {foliage.map(([x, y, z, sx, sy, sz, color]) => (
+            <mesh key={color} position={[x, y, z]} scale={[sx, sy, sz]} castShadow receiveShadow raycast={() => null}>
+              <icosahedronGeometry args={[1, 2]} />
+              <meshStandardMaterial color={color} roughness={0.95} flatShading />
+            </mesh>
+          ))}
+        </group>
       </group>
-    </group>
-  ));
+    );
+  });
 });
