@@ -9,11 +9,13 @@ import { Worker, isMainThread, workerData, parentPort } from 'node:worker_thread
 import { rolldown } from 'rolldown';
 import baseline from './fruit-carry-replay.json' with { type: 'json' };
 
+import { grassTrace, traceSites } from './site-trace.mjs';
+
 const day = 1440;
 const round = v => Math.round(v * 100) / 100;
 
 // Mark departure only while apart. A contact can match several past sites but counts once.
-function observe(p, a, b, tick) {
+function observe(p, a, b, tick, trace) {
   const near = a.position.distanceTo(b.position) <= 8;
   while (p.sites.length && tick - p.sites[0].tick >= 3 * day) p.sites.shift();
   const ax = round(a.position.x), az = round(a.position.z);
@@ -33,8 +35,10 @@ function observe(p, a, b, tick) {
     p.departure = p.out;
     p.out = undefined;
   }
-  if (p.check && p.sites.some(s => s.left === p.departure &&
-    Math.hypot(ax-s.x, az-s.z) <= 4 && Math.hypot(bx-s.x, bz-s.z) <= 4)) {
+  const site = p.check && p.sites.findLast(s => s.left === p.departure &&
+    Math.hypot(ax-s.x, az-s.z) <= 4 && Math.hypot(bx-s.x, bz-s.z) <= 4);
+  if (site) {
+    trace?.revisit(site,p.key);
     p.shared++;
     p.check = false;
   }
@@ -43,9 +47,10 @@ function observe(p, a, b, tick) {
     p.sites.push({ tick, x: (ax+bx)/2, z: (az+bz)/2 });
 }
 
-async function run({ url, seed, mode }) {
+async function run({ url, seed, mode, sites }) {
   const { randomStream, withRandomSource, createPlantExperiment, stepWorld, updateWeather } = await import(url);
   let world = withRandomSource(randomStream(seed), createPlantExperiment);
+  const trace = sites && traceSites(world, (await import(url)).getCreatureLifeStage);
   const initial = createHash('sha256').update(JSON.stringify(world)).digest('hex');
   const sky = randomStream(seed+1), actions = randomStream(seed+2);
   const weather = createHash('sha256');
@@ -57,7 +62,10 @@ async function run({ url, seed, mode }) {
     const next = withRandomSource(sky, () => updateWeather(world.weather, 1));
     weather.update(JSON.stringify(next));
     if (!extinct) {
-      world = withRandomSource(actions, () => stepWorld(world, 0.1, next, mode)).world;
+      trace?.begin(t);
+      const result = withRandomSource(actions, () => stepWorld(world, 0.1, next, mode));
+      trace?.step(result);
+      world = result.world;
       const byId = new Map(world.creatures.map(c => [c.id, c]));
       const current = new Map();
       for (const a of world.creatures) {
@@ -72,7 +80,7 @@ async function run({ url, seed, mode }) {
           pairs.push(p);
         }
         current.set(key, p);
-        observe(p, a, b, t);
+        observe(p, a, b, t, trace);
         minutes++;
       }
       active = current;
@@ -98,6 +106,7 @@ async function run({ url, seed, mode }) {
     samples.push(row);
     console.error(seed,mode,t/day,shared,reunions,alive,row.maxGen,extinct);
   }
+  if (trace) await writeFile(join(sites, seed+"-"+mode+".json"), JSON.stringify(trace.finish(world,samples.at(-1).shared)));
   return { initial, weather:weather.digest('hex'), samples };
 }
 
@@ -106,20 +115,22 @@ if (!isMainThread) {
 } else {
   const seeds = process.argv.length>2 ? process.argv.slice(2).map(Number) : [97,42,173,1,2,3];
   assert(seeds.every(Number.isSafeInteger));
+  const sites = process.env.SITE_TRACE_DIR;
   const dir = await mkdtemp(join(tmpdir(), 'place-layouts-'));
   try {
     const input=join(dir,'index.mjs'), file=join(dir,'model.mjs');
     const source = name => JSON.stringify(resolve('src/simulation/'+name+'.ts'));
     await writeFile(input, `
       export { createPlantExperiment } from ${source('createInitialWorld')};
+      export { getCreatureLifeStage } from ${source('systems/lifeCycle')};
       export { stepWorld } from ${source('stepWorld')};
       export { updateWeather } from ${source('systems/Weather')};
       export { randomStream, withRandomSource } from ${source('random')};
     `);
-    const bundle=await rolldown({input,platform:'node'});
+    const bundle=await rolldown({input,platform:'node',plugins:sites?[grassTrace]:[]});
     await bundle.write({file,format:'esm'});
     await bundle.close();
-    const jobs=seeds.flatMap(seed=>['record','recall'].map(mode=>({seed,mode,url:pathToFileURL(file).href})));
+    const jobs=seeds.flatMap(seed=>['record','recall'].map(mode=>({seed,mode,sites,url:pathToFileURL(file).href})));
     const results=[];
     let cursor=0;
     async function processJobs() {
