@@ -8,6 +8,8 @@ import { pathToFileURL } from 'node:url';
 import { Worker, isMainThread, parentPort, workerData } from 'node:worker_threads';
 import { rolldown } from 'rolldown';
 
+import { returnPlugin, traceReturns } from './trace-fruit-returns.mjs';
+
 const DAY = 1440;
 const HORIZON = 108 * DAY;
 const plugin = {
@@ -34,7 +36,9 @@ async function run({ url, seed, replicate, mode }) {
   let tick = 0, encounters = 0, meals = 0, returns = 0, exposure = 0, births = 0, lifeMinutes = 0;
   let deaths = 0, lastBirth = 0, maxGen = 0, extinct = null;
   const living = new Map();
+  const trace = process.env.FRUIT_RETURN_DIR && traceReturns(process.env.FRUIT_RETURN_DIR,replicate,mode);
   function register(creature) {
+    trace?.register(creature,tick);
     living.set(creature.id, { birth: tick, inside: new Set(), visited: new Set(), ate: new Set() });
   }
   world.creatures.forEach(register);
@@ -53,12 +57,14 @@ async function run({ url, seed, replicate, mode }) {
     weather.update(JSON.stringify(nextWeather));
     if (extinct !== null) { world.weather = nextWeather; continue; }
     if (tick % (10 * DAY) === 0) console.error(seed, replicate, mode, 'day', tick / DAY);
+    trace?.begin(tick);
     exposure += world.creatures.length;
     const result = withRandomSource(actions, () => stepWorld(world, 0.1, nextWeather, mode));
     world = result.world;
     for (const { creature } of result.deaths) {
       const life = living.get(creature.id);
       assert(life);
+      trace?.path(creature);
       lifeMinutes += tick - life.birth;
       deaths++;
       living.delete(creature.id);
@@ -79,16 +85,23 @@ async function run({ url, seed, replicate, mode }) {
       }
       const life = living.get(creature.id);
       assert(life);
+      if (trace && (tick % 30 === 0 || creature.age === 0)) trace.path(creature);
       const x = creature.position.x, z = creature.position.z;
       for (const id of life.inside) {
         const tree = trees.get(id);
-        if (!tree || Math.hypot(x - tree.x, z - tree.z) > 10) life.inside.delete(id);
+        if (!tree || Math.hypot(x - tree.x, z - tree.z) > 10) {
+          trace?.exit(creature, id);
+          life.inside.delete(id);
+        }
       }
       const cellX = Math.floor(x / 10), cellZ = Math.floor(z / 10);
       for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) {
         for (const tree of cells.get((cellX + dx) + ',' + (cellZ + dz)) ?? []) {
           if (life.inside.has(tree.id) || (x - tree.x) ** 2 + (z - tree.z) ** 2 > 64) continue;
-          if (life.visited.has(tree.id) && life.ate.has(tree.id)) returns++;
+          if (life.visited.has(tree.id) && life.ate.has(tree.id)) {
+            returns++;
+            trace?.entry(creature, tree);
+          }
           life.visited.add(tree.id);
           life.inside.add(tree.id);
         }
@@ -102,6 +115,7 @@ async function run({ url, seed, replicate, mode }) {
   const result = { seed, replicate, mode, initial, weather: weather.digest('hex'),
     encounters, meals, returns, exposure, births, deaths, lifeMinutes, lastBirth, maxGen,
     alive: world.creatures.length, extinct };
+  await trace?.finish(result);
   await writeFile(join(tmpdir(), 'fruit-memory-' + seed + '-' + replicate + '-' + mode + '.json'), JSON.stringify(result));
   return result;
 }
@@ -121,10 +135,11 @@ if (!isMainThread) {
       export { updateWeather } from ${source('systems/Weather')};
       export { randomStream, withRandomSource } from ${source('random')};
     `);
-    const bundle = await rolldown({ input, platform: 'node', plugins: [plugin] });
+    const bundle = await rolldown({ input, platform: 'node', plugins: process.env.FRUIT_RETURN_DIR ? [returnPlugin,plugin] : [plugin] });
     await bundle.write({ file: output, format: 'esm' });
     await bundle.close();
-    const jobs = [97, 173].flatMap(seed => Array.from({ length: replicates }, (_, replicate) =>
+    const layouts = process.env.FRUIT_RETURN_DIR ? [97] : [97,173];
+    const jobs = layouts.flatMap(seed => Array.from({ length: replicates }, (_, index) => process.env.FRUIT_RETURN_DIR ? index+1 : index).map(replicate =>
       ['record', 'recall'].map(mode => ({ seed, replicate, mode, url: pathToFileURL(output).href }))).flat());
     const results = [];
     let nextJob = 0;
