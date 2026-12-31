@@ -11,6 +11,8 @@ import baseline from './fruit-carry-replay.json' with { type: 'json' };
 
 import { grassTrace, traceSites } from './site-trace.mjs';
 
+import { fruitPathsPlugin, traceFruitPaths } from './fruit-paths.mjs';
+
 const day = 1440;
 const round = v => Math.round(v * 100) / 100;
 
@@ -47,10 +49,11 @@ function observe(p, a, b, tick, trace) {
     p.sites.push({ tick, x: (ax+bx)/2, z: (az+bz)/2 });
 }
 
-async function run({ url, seed, mode, sites }) {
+async function run({ url, seed, mode, sites, fruitDir }) {
   const { randomStream, withRandomSource, createPlantExperiment, stepWorld, updateWeather } = await import(url);
   let world = withRandomSource(randomStream(seed), createPlantExperiment);
   const trace = sites && traceSites(world, (await import(url)).getCreatureLifeStage);
+  const paths = fruitDir && traceFruitPaths(world,seed,mode);
   const initial = createHash('sha256').update(JSON.stringify(world)).digest('hex');
   const sky = randomStream(seed+1), actions = randomStream(seed+2);
   const weather = createHash('sha256');
@@ -62,8 +65,10 @@ async function run({ url, seed, mode, sites }) {
     const next = withRandomSource(sky, () => updateWeather(world.weather, 1));
     weather.update(JSON.stringify(next));
     if (!extinct) {
+      paths?.begin(t);
       trace?.begin(t);
       const result = withRandomSource(actions, () => stepWorld(world, 0.1, next, mode));
+      paths?.step(result);
       trace?.step(result);
       world = result.world;
       const byId = new Map(world.creatures.map(c => [c.id, c]));
@@ -106,6 +111,7 @@ async function run({ url, seed, mode, sites }) {
     samples.push(row);
     console.error(seed,mode,t/day,shared,reunions,alive,row.maxGen,extinct);
   }
+  if (paths) await writeFile(join(fruitDir, seed+"-"+mode+".json"), JSON.stringify(paths.finish()));
   if (trace) await writeFile(join(sites, seed+"-"+mode+".json"), JSON.stringify(trace.finish(world,samples.at(-1).shared)));
   return { initial, weather:weather.digest('hex'), samples };
 }
@@ -115,6 +121,7 @@ if (!isMainThread) {
 } else {
   const seeds = process.argv.length>2 ? process.argv.slice(2).map(Number) : [97,42,173,1,2,3];
   assert(seeds.every(Number.isSafeInteger));
+  const fruitDir = process.env.FRUIT_TRACE_DIR;
   const sites = process.env.SITE_TRACE_DIR;
   const dir = await mkdtemp(join(tmpdir(), 'place-layouts-'));
   try {
@@ -127,10 +134,10 @@ if (!isMainThread) {
       export { updateWeather } from ${source('systems/Weather')};
       export { randomStream, withRandomSource } from ${source('random')};
     `);
-    const bundle=await rolldown({input,platform:'node',plugins:sites?[grassTrace]:[]});
+    const bundle=await rolldown({input,platform:'node',plugins:[...(sites?[grassTrace]:[]),...(fruitDir?[fruitPathsPlugin]:[])]});
     await bundle.write({file,format:'esm'});
     await bundle.close();
-    const jobs=seeds.flatMap(seed=>['record','recall'].map(mode=>({seed,mode,sites,url:pathToFileURL(file).href})));
+    const jobs=seeds.flatMap(seed=>['record','recall'].map(mode=>({seed,mode,sites,fruitDir,url:pathToFileURL(file).href})));
     const results=[];
     let cursor=0;
     async function processJobs() {
