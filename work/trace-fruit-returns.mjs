@@ -23,6 +23,7 @@ export const returnPlugin = {
       hook('leaveSeeds(world, [seedAt(food.id, food.fruit, food.position','globalThis.returnTrace.end(food,"rot");');
     } else if (id.endsWith('/stepWorld.ts')) {
       hook('const action = act(before','globalThis.returnTrace.before(before,next.plantFoods);');
+      hook('world.grassBlades = grassBlades.filter','globalThis.returnTrace.grass(creature,grassBlades.find(b=>b.id===food.id));');
     } else return;
     return code;
   },
@@ -30,7 +31,7 @@ export const returnPlugin = {
 
 export function traceReturns(dir,replicate,mode) {
   let t=0,seq=0;
-  const fruits=new Map(), lives=new Map(), events=[], before=new Map(), paths={};
+  const fruits=new Map(), lives=new Map(), events=[], before=new Map(), paths={}, grass=[], deaths=[];
   const stamp=()=>[t,++seq];
   function life(c) {return lives.get(c.id);}
   const trace={
@@ -42,7 +43,7 @@ export function traceReturns(dir,replicate,mode) {
       if (!birth) trace.path(c);
     },
     before(c,foods) {
-      before.set(c.id,{position:xy(c.position),stamp:stamp(),foods});
+      before.set(c.id,{position:xy(c.position),stamp:stamp(),foods,hunger:c.hunger,thirst:c.thirst});
     },
     form(f) {fruits.set(f.id,{id:f.id,tree:f.fruit.parentId,parent:[f.fruit.parentX,f.fruit.parentZ],landing:xy(f.position),formed:stamp(),due:Math.round(f.fruit.decaysAt),events:[]});},
     ground(f,p,kind) {fruits.get(f.id).events.push({kind,at:stamp(),p:xy(p)});},
@@ -51,6 +52,8 @@ export function traceReturns(dir,replicate,mode) {
       fruits.get(f.id).events.push({kind:'pick',at:stamp(),who:life(c).id,p:xy(f.position),edible:t+1e-6<f.fruit.decaysAt});
     },
     eat(c,f) {fruits.get(f.id).events.push({kind:'eat',at:stamp(),who:life(c).id,p:xy(c.position)});},
+    grass(c,b) {grass.push({who:life(c).id,t,at:stamp(),position:xy(c.position),foodPosition:xy(b.position)});},
+    death(c,causes) {deaths.push({who:life(c).id,t,causes,position:xy(c.position),hunger:c.hunger,thirst:c.thirst});},
     path(c) {paths[life(c).id].push([t,...xy(c.position),c.state,c.targetFoodId??null]);},
     exit(c,id) {life(c).exits.set(id,t);},
     entry(c,tree) {
@@ -61,7 +64,7 @@ export function traceReturns(dir,replicate,mode) {
         .map(f=>({id:f.id,tree:f.fruit.parentId,d:Math.hypot(pre.position[0]-f.position.x,pre.position[1]-f.position.z)}))
         .filter(f=>f.d<=10);
       events.push({who:l.id,t,tree:tree.id,parent:xy(tree),exit:l.exits.get(tree.id),
-        before:pre.position,at:pre.stamp,position:xy(c.position),state:c.state,near,
+        before:pre.position,at:pre.stamp,position:xy(c.position),state:c.state,hunger:pre.hunger,thirst:pre.thirst,near,
         reachable:near.filter(f=>f.d<=0.9).length,sight:near.length});
     },
     async finish(result) {
@@ -71,7 +74,7 @@ export function traceReturns(dir,replicate,mode) {
       header.split(',').forEach((field,i)=>assert.equal(String(result[field]??''),cells[i],field));
       assert.equal(events.length,result.returns);
       for (const e of events) assert(e.exit<=e.t && Number.isInteger(e.exit));
-      await writeFile(join(dir,replicate+'-'+mode+'.json'),JSON.stringify({events,fruits:[...fruits.values()],paths}));
+      await writeFile(join(dir,replicate+'-'+mode+'.json'),JSON.stringify({events,fruits:[...fruits.values()],paths,grass,deaths}));
     },
   };
   globalThis.returnTrace=trace;

@@ -61,9 +61,10 @@ async function run({ url, seed, replicate, mode }) {
     exposure += world.creatures.length;
     const result = withRandomSource(actions, () => stepWorld(world, 0.1, nextWeather, mode));
     world = result.world;
-    for (const { creature } of result.deaths) {
+    for (const { creature, causes } of result.deaths) {
       const life = living.get(creature.id);
       assert(life);
+      trace?.death(creature, causes);
       trace?.path(creature);
       lifeMinutes += tick - life.birth;
       deaths++;
