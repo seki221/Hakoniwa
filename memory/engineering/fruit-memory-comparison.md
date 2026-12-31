@@ -45,3 +45,5 @@
 [全系列の記録](fruit-memory-trials.csv)。exposure、lifeMinutes、lastBirth、extinct はゲーム内分。再現はプロジェクト直下で `node work/compare-fruit-memory.mjs 5 > results.json`。終了済みの系列はOSの一時ディレクトリにも個別保存する。
 
 最初の実行は全系列を終えた後、全滅後の天気更新を省いてハッシュ照合に失敗し、集計ファイルを出せなかった。天気の状態を全滅後も進めるよう修正して全系列を再実行し、同一条件のハッシュと収支を検証した。
+
+[配置97の再訪時の果実と足取り](fruit-return-cases.md)
