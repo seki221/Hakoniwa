@@ -78,3 +78,5 @@ python3 work/analyze-fruit-returns.py /tmp/fruit-return-runs /tmp/fruit-return-a
 ```
 
 追跡用フックは一時バンドルだけに挿入。再訪時に見えた全木の実IDを、落果・置き直し・取得・腐敗を別に時系列再生して全1037件一致。108日後までの天気と基準データも一致。行動直前の状態と行動後に入域した座標を対応させた。
+
+[実が見えない木に戻った後の足取り](after-empty-tree.md)
