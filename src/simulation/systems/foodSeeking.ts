@@ -12,6 +12,7 @@ import {
 import { getXZDistance } from './space';
 import { SIGHT_DISTANCE } from './perception';
 import { foragingBonuses } from './foragingExperience';
+import { getNearbyGrass } from './grassFoodIndex';
 import { MAX_SATIETY } from './hunger';
 
 export const SEEK_FOOD_SATIETY = 65;
@@ -68,7 +69,7 @@ const findNearestFood = (
     }
   }
   if (!hungry) return nearest;
-  for (const blade of grassBlades) {
+  for (const blade of ecology ? getNearbyGrass(grassBlades, creature.position) : grassBlades) {
     if (!blade.isEdible || blade.id === avoid) continue;
     const distance = getXZDistance(creature.position, blade.position);
     if (distance > SIGHT_DISTANCE) continue;
