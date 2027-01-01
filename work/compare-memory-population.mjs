@@ -23,7 +23,7 @@ const plugin = {
     if (id.endsWith('/foodSeeking.ts')) {
       add('if (!target) {', 'if (target?.kind === "FRUIT") globalThis.populationProbe.target(creature, target, plantFoods);');
     } else if (id.endsWith('/movement.ts')) {
-      add('const { place, weight } = recall;', 'globalThis.populationProbe.recalled(creature);');
+      add('const { place, weight } = recall;', 'globalThis.populationProbe.recalled(creature, recall.place, context, creatures);');
     } else return;
     return code;
   },
@@ -95,7 +95,8 @@ async function run({url, trial}) {
   assert(!original.creatures.some(c => remove.has(c.id) && c.heldItem), 'Removed individual held an item');
   assert(!original.creatures.some(c => !remove.has(c.id) && remove.has(c.partnerId)), 'Removed a retained partner');
   const results = [];
-  for (const size of ['full','reduced']) {
+  const sizes = process.env.POPULATION_FULL_ONLY ? ['full'] : ['full','reduced'];
+  for (const size of sizes) {
     for (const mode of ['record','recall']) {
       let world = clone(original);
       if (size === 'reduced') {
@@ -106,6 +107,8 @@ async function run({url, trial}) {
       const branchStart = createHash('sha256').update(JSON.stringify(world)).digest('hex');
       const sky = weather.fork(), movement = actions.fork(), skyHash=createHash('sha256');
       let tick = START, targetDecisions = 0, sharedDecisions = 0, recollections = 0;
+      let recallsNearFruit = 0, recallsNearOther = 0, recallsNearBoth = 0;
+      let visibleFruitSamples = 0, fruitSharedSamples = 0;
       let sampleCount = 0, populationSum = 0, edibleFruitSum = 0, localAnimalsSum = 0, localFruitSum = 0;
       const fruitViewers = new Map();
       let perTick = new Map();
@@ -120,7 +123,16 @@ async function run({url, trial}) {
           if (!fruitViewers.has(target.id)) fruitViewers.set(target.id,new Set());
           fruitViewers.get(target.id).add(id);
         },
-        recalled() { recollections++; },
+        recalled(creature,place,context,neighbors) {
+          recollections++;
+          const food = (context?.plantFoods ?? []).some(f => f.isAvailable && f.fruit &&
+            tick + 1e-6 < f.fruit.decaysAt &&
+            Math.hypot(f.position.x-place.x,f.position.z-place.z)<=10);
+          const other = neighbors.some(c => Math.hypot(c.position.x-place.x,c.position.z-place.z)<=10);
+          recallsNearFruit += Number(food);
+          recallsNearOther += Number(other);
+          recallsNearBoth += Number(food && other);
+        },
       };
       for (tick = START + 1; tick <= START + DURATION; tick++) {
         const next = withRandomSource(sky, () => updateWeather(world.weather, 1));
@@ -131,6 +143,11 @@ async function run({url, trial}) {
           sampleCount++;
           populationSum += animals.length;
           edibleFruitSum += food.length;
+          for (const f of food) {
+            const viewers = animals.filter(c => Math.hypot(c.position.x-f.position.x,c.position.z-f.position.z)<=10).length;
+            visibleFruitSamples += Number(viewers >= 1);
+            fruitSharedSamples += Number(viewers >= 2);
+          }
           for (const c of animals) {
             localAnimalsSum += animals.filter(o => o !== c && Math.hypot(c.position.x-o.position.x,c.position.z-o.position.z)<=10).length;
             localFruitSum += food.filter(f => Math.hypot(c.position.x-f.position.x,c.position.z-f.position.z)<=10).length;
@@ -149,7 +166,8 @@ async function run({url, trial}) {
         removed: size === 'full' ? [] : [...remove].sort(), endPopulation:world.creatures.length,
         sampleCount,populationSum,edibleFruitSum,localAnimalsSum,localFruitSum,
         targetDecisions,sharedDecisions,targetedFruits:groups.length,
-        sharedFruits:groups.filter(people=>people.size>=2).length,recollections});
+        sharedFruits:groups.filter(people=>people.size>=2).length,recollections,
+        recallsNearFruit,recallsNearOther,recallsNearBoth,visibleFruitSamples,fruitSharedSamples});
       if (size === 'full' && mode === 'record') {
         results.at(-1).endCreatures = world.creatures.map(c =>
           ({id:c.id, x:c.position.x, z:c.position.z, state:c.state}));
@@ -158,10 +176,11 @@ async function run({url, trial}) {
     }
   }
   assert.equal(results[0].branchStart,results[1].branchStart);
-  assert.equal(results[2].branchStart,results[3].branchStart);
+  if (sizes.length === 2) assert.equal(results[2].branchStart,results[3].branchStart);
   assert.equal(new Set(results.map(r=>r.weather)).size,1);
   results[0].sourceCreatures = sourceCreatures;
-  await writeFile(join(tmpdir(), 'population-memory-trial-' + trial + '.json'), JSON.stringify(results));
+  if (!process.env.POPULATION_FULL_ONLY)
+    await writeFile(join(tmpdir(), 'population-memory-trial-' + trial + '.json'), JSON.stringify(results));
   return results;
 }
 

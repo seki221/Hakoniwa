@@ -86,6 +86,7 @@ async function run({ url, seed, replicate, mode }) {
       }
       const life = living.get(creature.id);
       assert(life);
+      if (process.env.FRUIT_RECALL_TRACE) trace?.follow(creature,world);
       if (trace && (tick % 30 === 0 || creature.age === 0)) trace.path(creature);
       const x = creature.position.x, z = creature.position.z;
       for (const id of life.inside) {
@@ -146,8 +147,9 @@ if (!isMainThread) {
       ? requested.map(Number)
       : Array.from({ length: replicates }, (_, index) => process.env.FRUIT_RETURN_DIR ? index+1 : index);
     assert(trials.every(Number.isSafeInteger) && new Set(trials).size === trials.length);
+    const modes = process.env.FRUIT_RECALL_ONLY ? ['recall'] : ['record', 'recall'];
     const jobs = layouts.flatMap(seed => trials.map(replicate =>
-      ['record', 'recall'].map(mode => ({ seed, replicate, mode, url: pathToFileURL(output).href }))).flat());
+      modes.map(mode => ({ seed, replicate, mode, url: pathToFileURL(output).href }))).flat());
     const results = [];
     let nextJob = 0;
     async function execute() {
@@ -164,7 +166,7 @@ if (!isMainThread) {
       }
     }
     await Promise.all(Array.from({ length: Math.min(6, availableParallelism()) }, execute));
-    for (let index = 0; index < results.length; index += 2) {
+    if (modes.length === 2) for (let index = 0; index < results.length; index += 2) {
       assert.equal(results[index].initial, results[index + 1].initial);
       assert.equal(results[index].weather, results[index + 1].weather);
     }
