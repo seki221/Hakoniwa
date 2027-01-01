@@ -1,0 +1,4 @@
+trial,individual,memoryMinute,fromX,fromZ,memoryX,memoryZ,foodExperience,restExperience,groundFruitIds,otherIndividuals,arrivalMinute,arrivalFruitIds,arrivalOtherIndividuals
+1,creature_31@13596,23278,-16.819805876908166,-1.974542768732366,-21.69152821717923,-10.778822515865233,31.728986560769428,0,fruit_809|fruit_798,creature_2|creature_15|creature_22|creature_32|creature_46,23335,fruit_798,creature_2|creature_22|creature_32|creature_46
+2,creature_4@0,7925,-33.556263829462665,18.991209089306793,-34.52613170679266,30.0574641356992,-0.2574999999998795,20,fruit_102,creature_0|creature_2|creature_5|creature_7|creature_8|creature_9|creature_24|creature_28,8194,,creature_0|creature_2|creature_5|creature_6|creature_7|creature_8|creature_9|creature_20|creature_24|creature_27|creature_28
+0,creature_16@0,1552,28.156150489925803,27.474528487781964,32.814128324087406,27.364543873415734,-0.22750000000002046,20,,creature_15,1561,,creature_15

@@ -89,3 +89,5 @@ python3 work/compare-crowding-matched.py "$baseline" "$baseline/analysis"
 (cd "$baseline" && node work/compare-memory-population.mjs 0 1 2 3 4 > "$baseline/branches.json")
 python3 work/summarize-memory-population.py "$baseline/branches.json" "$baseline/sights" "$baseline/analysis"
 ```
+
+[記憶地点と食料・個体の分布](recalled-food-places.md)
