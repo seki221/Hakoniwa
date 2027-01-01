@@ -1,4 +1,4 @@
-"""Reconstruct fruit and animal distributions for the shared 97-2 observation period."""
+"""Reconstruct fruit and animal distributions for one paired 97 trial."""
 import csv
 import json
 import math
@@ -10,19 +10,20 @@ source = Path(sys.argv[1])
 output = Path(sys.argv[2])
 output.mkdir(parents=True, exist_ok=True)
 day = 1440
+trial = int(sys.argv[4]) if len(sys.argv) > 4 else 2
 results = json.loads((source / 'results.json').read_text())
-record = next(row for row in results if row['seed'] == 97 and row['replicate'] == 2 and row['mode'] == 'record')
-recall = next(row for row in results if row['seed'] == 97 and row['replicate'] == 2 and row['mode'] == 'recall')
+record = next(row for row in results if row['seed'] == 97 and row['replicate'] == trial and row['mode'] == 'record')
+recall = next(row for row in results if row['seed'] == 97 and row['replicate'] == trial and row['mode'] == 'recall')
 assert record['initial'] == recall['initial'] and record['weather'] == recall['weather']
-common_end = recall['extinct']
-assert common_end == 57387 and record['extinct'] > common_end
+assert record['extinct'] is not None and recall['extinct'] is not None
+common_end = min(record['extinct'], recall['extinct'])
 time_step = 30
 offset = int(sys.argv[3]) if len(sys.argv) > 3 else 10
 assert offset in (10, 20)
 summaries = []
 timelines = []
 for mode in ('record', 'recall'):
-    data = json.loads((source / f'2-{mode}.json').read_text())
+    data = json.loads((source / f'{trial}-{mode}.json').read_text())
     events = []
     fruit_by_id = {fruit['id']: fruit for fruit in data['fruits']}
     for fruit in data['fruits']:
@@ -118,25 +119,26 @@ for name, rows in [('fruit-crowding-timeline.csv',timelines),('fruit-crowding-su
         writer=csv.DictWriter(file,rows[0].keys(),lineterminator='\n')
         writer.writeheader()
         writer.writerows(rows)
-example = []
-example_fruit = None
-for mode in ('record', 'recall'):
-    data = json.loads((source / f'2-{mode}.json').read_text())
-    fruit = next(f for f in data['fruits'] if f['id'] == 'fruit_20')
-    signature = (fruit['tree'], fruit['landing'], fruit['formed'][0],
-                 next(event['at'][0] for event in fruit['events'] if event['kind'] == 'drop'))
-    if example_fruit is None:
-        example_fruit = signature
-    else:
-        assert signature == example_fruit
-    for who, positions in data['samples'].items():
-        for tick, x, z, hunger, thirst, state, target in positions:
-            if 1950 <= tick <= 2130 and math.hypot(x-fruit['landing'][0], z-fruit['landing'][1]) <= 10:
-                example.append({'mode':mode, 'fruit':fruit['id'], 'who':who, 'tick':tick,
-                    'x':x, 'z':z, 'distance':math.hypot(x-fruit['landing'][0], z-fruit['landing'][1]),
-                    'satiety':hunger, 'state':state, 'target':target or ''})
-with (output/'fruit-crowding-example.csv').open('w',newline='') as file:
-    writer=csv.DictWriter(file,example[0].keys(),lineterminator='\n')
-    writer.writeheader()
-    writer.writerows(example)
+if trial == 2:
+    example = []
+    example_fruit = None
+    for mode in ('record', 'recall'):
+        data = json.loads((source / f'{trial}-{mode}.json').read_text())
+        fruit = next(f for f in data['fruits'] if f['id'] == 'fruit_20')
+        signature = (fruit['tree'], fruit['landing'], fruit['formed'][0],
+                     next(event['at'][0] for event in fruit['events'] if event['kind'] == 'drop'))
+        if example_fruit is None:
+            example_fruit = signature
+        else:
+            assert signature == example_fruit
+        for who, positions in data['samples'].items():
+            for tick, x, z, hunger, thirst, state, target in positions:
+                if 1950 <= tick <= 2130 and math.hypot(x-fruit['landing'][0], z-fruit['landing'][1]) <= 10:
+                    example.append({'mode':mode, 'fruit':fruit['id'], 'who':who, 'tick':tick,
+                        'x':x, 'z':z, 'distance':math.hypot(x-fruit['landing'][0], z-fruit['landing'][1]),
+                        'satiety':hunger, 'state':state, 'target':target or ''})
+    with (output/'fruit-crowding-example.csv').open('w',newline='') as file:
+        writer=csv.DictWriter(file,example[0].keys(),lineterminator='\n')
+        writer.writeheader()
+        writer.writerows(example)
 print(json.dumps(summaries,ensure_ascii=False,indent=2))

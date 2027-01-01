@@ -140,7 +140,13 @@ if (!isMainThread) {
     await bundle.write({ file: output, format: 'esm' });
     await bundle.close();
     const layouts = process.env.FRUIT_RETURN_DIR ? [97] : [97,173];
-    const jobs = layouts.flatMap(seed => Array.from({ length: replicates }, (_, index) => process.env.FRUIT_RETURN_DIR ? index+1 : index).map(replicate =>
+    const requested = process.env.FRUIT_TRIALS?.split(',');
+    assert(!requested || (requested.length > 0 && requested.every(value => /^\d+$/.test(value))));
+    const trials = requested
+      ? requested.map(Number)
+      : Array.from({ length: replicates }, (_, index) => process.env.FRUIT_RETURN_DIR ? index+1 : index);
+    assert(trials.every(Number.isSafeInteger) && new Set(trials).size === trials.length);
+    const jobs = layouts.flatMap(seed => trials.map(replicate =>
       ['record', 'recall'].map(mode => ({ seed, replicate, mode, url: pathToFileURL(output).href }))).flat());
     const results = [];
     let nextJob = 0;
