@@ -21,6 +21,9 @@ export const returnPlugin = {
       hook('world.plantFoods = [...world.plantFoods','globalThis.returnTrace.ground(food,creature.position,"released");');
       hook('return releaseItem(creature);','if (now+1e-6 >= food.fruit.decaysAt) globalThis.returnTrace.end(food,"rot-held"); else if(site.isWater) globalThis.returnTrace.end(food,"lost-water");');
       hook('leaveSeeds(world, [seedAt(food.id, food.fruit, food.position','globalThis.returnTrace.end(food,"rot");');
+    } else if (id.endsWith('/foodSeeking.ts')) {
+      if (!process.env.FRUIT_SIGHT) return;
+      hook('if (!target) {','if (target?.kind === "FRUIT") globalThis.returnTrace.target(creature,target);');
     } else if (id.endsWith('/stepWorld.ts')) {
       hook('const action = act(before','globalThis.returnTrace.before(before,next.plantFoods);');
       hook('world.grassBlades = grassBlades.filter','globalThis.returnTrace.grass(creature,grassBlades.find(b=>b.id===food.id));');
@@ -31,19 +34,35 @@ export const returnPlugin = {
 
 export function traceReturns(dir,replicate,mode) {
   let t=0,seq=0;
-  const fruits=new Map(), lives=new Map(), events=[], before=new Map(), paths={}, grass=[], deaths=[];
+  const fruits=new Map(), lives=new Map(), events=[], before=new Map(), paths={}, grass=[], deaths=[], sights=[], samples={};
   const stamp=()=>[t,++seq];
   function life(c) {return lives.get(c.id);}
   const trace={
     begin(tick) { t=tick;seq=0; },
     register(c,birth) {
       const id=c.id+'@'+birth;
-      lives.set(c.id,{id,exits:new Map()});
-      paths[id]=[];
+      lives.set(c.id,{id,exits:new Map(),seen:new Map()});
+      paths[id]=[]; samples[id]=[];
       if (!birth) trace.path(c);
     },
     before(c,foods) {
-      before.set(c.id,{position:xy(c.position),stamp:stamp(),foods,hunger:c.hunger,thirst:c.thirst});
+      const at=stamp();
+      before.set(c.id,{position:xy(c.position),stamp:at,foods,hunger:c.hunger,thirst:c.thirst});
+      if (!process.env.FRUIT_SIGHT) return;
+      const l=life(c);
+      if (t % 10 === 0) samples[l.id].push([t,...xy(c.position),c.hunger,c.thirst,c.state,c.targetFoodId??null]);
+      for (const food of foods) {
+        if (!food.fruit || !food.isAvailable || t+1e-6 >= food.fruit.decaysAt || l.seen.has(food.id)) continue;
+        if ((c.position.x-food.position.x)**2+(c.position.z-food.position.z)**2 > 100) continue;
+        const item={who:l.id,id:food.id,at,position:xy(c.position),fruitPosition:xy(food.position),
+          hunger:c.hunger,thirst:c.thirst,state:c.state,firstTarget:null};
+        l.seen.set(food.id,item);
+        sights.push(item);
+      }
+    },
+    target(c,target) {
+      const item=life(c)?.seen.get(target.id);
+      if (item && !item.firstTarget) item.firstTarget={at:stamp(),position:xy(c.position),hunger:c.hunger,thirst:c.thirst};
     },
     form(f) {fruits.set(f.id,{id:f.id,tree:f.fruit.parentId,parent:[f.fruit.parentX,f.fruit.parentZ],landing:xy(f.position),formed:stamp(),due:Math.round(f.fruit.decaysAt),events:[]});},
     ground(f,p,kind) {fruits.get(f.id).events.push({kind,at:stamp(),p:xy(p)});},
@@ -74,7 +93,7 @@ export function traceReturns(dir,replicate,mode) {
       header.split(',').forEach((field,i)=>assert.equal(String(result[field]??''),cells[i],field));
       assert.equal(events.length,result.returns);
       for (const e of events) assert(e.exit<=e.t && Number.isInteger(e.exit));
-      await writeFile(join(dir,replicate+'-'+mode+'.json'),JSON.stringify({events,fruits:[...fruits.values()],paths,grass,deaths}));
+      await writeFile(join(dir,replicate+'-'+mode+'.json'),JSON.stringify({events,fruits:[...fruits.values()],paths,grass,deaths,sights,samples}));
     },
   };
   globalThis.returnTrace=trace;
