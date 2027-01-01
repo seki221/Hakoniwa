@@ -59,3 +59,5 @@ FRUIT_RETURN_DIR=/tmp/fruit-after-return node work/compare-fruit-memory.mjs 3 > 
 python3 work/verify-fruit-return-traces.py /tmp/fruit-after-return
 python3 work/analyze-after-empty-tree.py /tmp/fruit-after-return /tmp/fruit-after-analysis
 ```
+
+[視界に入った実と、見られず腐った実の比較](fruit-sight-analysis.md)

@@ -1,0 +1,7 @@
+trial,mode,first_sights,first_target,target_valid,target_self_first,target_other_first,target_no_pick,self_pick,self_ate,other_pick_first,other_ate,ground_rot,other_or_alive_until_death,fell,ground_rotted,ground_rotted_unseen
+1,record,5308,773,748,415,176,157,418,174,1342,623,4121,390,3930,3654,2086
+1,recall,5123,954,945,485,296,164,486,264,1449,724,3703,432,3982,3612,2038
+2,record,4141,704,691,417,141,133,418,181,834,402,3271,287,4112,3820,2086
+2,recall,6769,1088,1032,406,423,203,417,173,3116,1511,4458,627,1966,1713,769
+3,record,2160,277,257,178,15,64,178,39,210,37,1955,129,3142,3045,1915
+3,recall,2731,312,292,183,35,74,183,65,326,101,2453,112,2982,2884,1708
