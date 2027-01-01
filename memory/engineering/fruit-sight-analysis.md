@@ -89,3 +89,5 @@ python3 work/verify-fruit-sights.py "$baseline/output"
 python3 work/verify-fruit-return-traces.py "$baseline/output"
 python3 work/analyze-fruit-sight.py "$baseline/output" "$baseline/analysis"
 ```
+
+[配置97・試行2の実と個体の分布](fruit-crowding-97-2.md)

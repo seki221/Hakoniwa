@@ -1,0 +1,3 @@
+mode,snapshots,individualSamples,meanPopulation,meanGroundFruit,meanNearbyFruit,fractionPeopleNearFruit,meanNearbyAnimals,fractionOtherAnimalsNear,fractionVisibleFruitsByTwo,targetedFruits,multipleTargeters,targetedWithinHour,snapshotsSharedTarget,totalFruitTargetSamples,peopleSharingTargetSamples,excludedFruitTotal
+record,1913,61150,31.96549921589127,5.286461055933089,0.10802943581357317,0.05952575633687653,4.348094848732624,0.12877643833758737,0.47214076246334313,252,52,48,31,293,91,7
+recall,1913,82864,43.31625718766335,4.909566126502875,0.20834137864452598,0.10586020467271674,5.761512840316663,0.1187042292462405,0.7017543859649122,514,241,218,149,856,423,12
