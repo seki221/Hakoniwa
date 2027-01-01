@@ -17,6 +17,7 @@ const MAX_POLAR_ANGLE = 85 * Math.PI / 180;
 type ObservationCameraProps = {
   waterBasins: WaterBasin[];
   distantTerrain: RefObject<Mesh | null>;
+  focusTree: { x: number; z: number } | null;
 };
 
 type GroundProbe = {
@@ -29,7 +30,7 @@ type GroundProbe = {
   hits: Intersection[];
 };
 
-export default function ObservationCamera({ waterBasins, distantTerrain }: ObservationCameraProps) {
+export default function ObservationCamera({ waterBasins, distantTerrain, focusTree }: ObservationCameraProps) {
   const controls = useRef<ComponentRef<typeof OrbitControls>>(null);
   const camera = useThree((state) => state.camera);
   const canvas = useThree((state) => state.gl.domElement);
@@ -50,6 +51,16 @@ export default function ObservationCamera({ waterBasins, distantTerrain }: Obser
       else canvas.setAttribute('tabindex', previousTabIndex);
     };
   }, [canvas, orbitCamera]);
+
+  useEffect(() => {
+    const orbit = controls.current;
+    if (!orbit || !focusTree) return;
+    const height = getTerrainHeightAtPosition(focusTree.x, focusTree.z, waterBasins);
+    orbit.target.set(focusTree.x, height + 1.5, focusTree.z);
+    orbitCamera.position.set(focusTree.x + 10, height + 10, focusTree.z + 18);
+    orbit.update();
+    groundProbe.current = null;
+  }, [focusTree, orbitCamera, waterBasins]);
 
   // Run after OrbitControls (-1) and before the layers read the camera.
   useFrame(({ camera: renderCamera }) => {

@@ -19,6 +19,7 @@ import { stepPlantComparison, stepWorld } from './simulation/stepWorld';
 import { LEGACY_FIELD_LIMIT } from './simulation/systems/space';
 import { formatError, WorldSaveConflict } from './lib/errors';
 import type { WorldState } from './types/world';
+import type { Tree } from './types/vegetation';
 import ObservationHud from './components/ObservationHud';
 import CreatureInspector, { CreatureInspectorPanel } from './components/CreatureInspector';
 import { createWorldObserver, type InspectionSelection, type WorldObserver } from './simulation/observation';
@@ -39,13 +40,14 @@ type WorldSceneProps = {
   onClose: () => void;
   onEnter: () => void;
   onLeave: () => void;
+  focusTree: { x: number; z: number } | null;
 };
 
 function WorldScene({
   initialWorld, replay, mode,
   worldId,
   onSaveStatusChange,
-  observer, selection, onHover, onSelect, onPin, onClose, onEnter, onLeave,
+  observer, selection, onHover, onSelect, onPin, onClose, onEnter, onLeave, focusTree,
 }: WorldSceneProps) {
   const [world, setWorld] = useState(initialWorld);
   const currentWorld = useRef(initialWorld);
@@ -80,8 +82,8 @@ function WorldScene({
     }
 
     const dt = replay ? REPLAY_STEP_SECONDS : Math.min(delta, 0.1);
-    const deadline = fastForward ? performance.now() + 28 : 0;
-    // Keep every action and observation, rendering only the last state of a batch.
+    const deadline = fastForward ? performance.now() + 6 : 0;
+    // Keep every action and observation, but yield regularly to pointer and keyboard events.
     let more;
     do {
       const previous = currentWorld.current;
@@ -140,7 +142,7 @@ function WorldScene({
 
   return (
     <>
-      <ObservationCamera waterBasins={world.waterBasins} distantTerrain={distantTerrain} />
+      <ObservationCamera waterBasins={world.waterBasins} distantTerrain={distantTerrain} focusTree={focusTree} />
       <Physics gravity={[0, -9.81, 0]}>
         <Field waterBasins={world.waterBasins} wetness={groundWetness} />
       </Physics>
@@ -155,6 +157,8 @@ function WorldScene({
 export default function World() {
   const experiment = new URLSearchParams(window.location.search).get('world') === 'plant-experiment';
   const [mode, setMode] = useState<ReplayMode>('play');
+  const [focusTree, setFocusTree] = useState<{ x: number; z: number } | null>(null);
+  const focusOnTree = useCallback((tree: Tree) => setFocusTree({ x: tree.x, z: tree.z }), []);
   const [loadedWorld, setLoadedWorld] = useState<{
     id: number | null;
     state: WorldState;
@@ -267,7 +271,7 @@ export default function World() {
         >
           <WorldScene
             initialWorld={loadedWorld.state} replay={loadedWorld.replay} mode={mode}
-            worldId={loadedWorld.id}
+            worldId={loadedWorld.id} focusTree={focusTree}
             onSaveStatusChange={handleSaveStatusChange}
             observer={loadedWorld.observer} selection={selection}
             onHover={hoverCreature} onSelect={selectCreature} onPin={pinInspector} onClose={closeInspector}
@@ -277,7 +281,7 @@ export default function World() {
       )}
       {loadedWorld ? (
         <ObservationHud seed={loadedWorld.replay?.seed} mode={mode} onMode={setMode}
-          observer={loadedWorld.observer} status={connectionStatus} errorMessage={connectionError} onSelect={selectKey} />
+          observer={loadedWorld.observer} status={connectionStatus} errorMessage={connectionError} onSelect={selectKey} onFocusTree={focusOnTree} />
       ) : (
         <aside className="observation-hud" aria-label="箱庭の接続">
           <ConnectionOverlay status={connectionStatus} errorMessage={connectionError} />

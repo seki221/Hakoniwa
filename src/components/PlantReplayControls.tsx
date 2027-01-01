@@ -82,6 +82,8 @@ export default function PlantReplayControls({ world, seed, mode, onMode }: Playb
         </div>
         <span>{advancing ? `経過${days(mode)}日まで早送り中…` : '早送りして指定日に停止'}</span>
         <div className="plant-replay__stops">
+          <button type="button" onClick={() => onMode(tick + STEPS_PER_DAY)}>+1日</button>
+          <button type="button" onClick={() => onMode(tick + 5 * STEPS_PER_DAY)}>+5日</button>
           {stops.map((target) => (
             <button key={target} type="button" disabled={target <= tick || target === mode}
               onClick={() => onMode(target)}>{days(target)}日</button>

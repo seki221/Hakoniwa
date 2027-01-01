@@ -409,3 +409,16 @@ body {
   .shared-paths svg { max-height: 36dvh; }
   .shared-paths__choices { margin: 6px 0; }
 }
+
+.tree-observation select {
+  display: block;
+  width: 100%;
+  max-width: 100%;
+  margin: 4px 0 8px;
+  padding: 5px 7px;
+  border: 1px solid #ffffff2b;
+  border-radius: 6px;
+  color: #e5eee4;
+  background: #26382d;
+  font: inherit;
+}

@@ -9,6 +9,8 @@ import ForagingComparison from './ForagingComparison';
 import GenerationComparison from './GenerationComparison';
 import PlantReplayControls, { type PlaybackProps } from './PlantReplayControls';
 import PlantComparison from './PlantComparison';
+import TreeObservation from './TreeObservation';
+import type { Tree } from '../types/vegetation';
 import {
   BEHAVIOR_LABELS, DEATH_CAUSE_LABELS, formatWorldTime, getRestAppearance, type ObservationEvent, type WorldObserver,
 } from '../simulation/observation';
@@ -57,9 +59,10 @@ type ObservationHudProps = PlaybackProps & {
   status: ConnectionStatus;
   errorMessage?: string;
   onSelect: (key: string) => void;
+  onFocusTree: (tree: Tree) => void;
 };
 
-export default function ObservationHud({ observer, status, errorMessage, onSelect, ...playback }: ObservationHudProps) {
+export default function ObservationHud({ observer, status, errorMessage, onSelect, onFocusTree, ...playback }: ObservationHudProps) {
   const [isOpen, setIsOpen] = useState(true);
   const contentId = useId();
   const { world, creatures, events, plantControl, generations } = useSyncExternalStore(observer.subscribe, observer.getSnapshot);
@@ -124,6 +127,7 @@ export default function ObservationHud({ observer, status, errorMessage, onSelec
         {ecology ? '現在、生き物は0体です。植物の変化は続きます。' : '現在、生物は0体です。保存された箱庭を読み込んでおり、再読み込みでは初期個体を追加しません。'}
       </p>}
       <p className="observation-note">気になる生き物をクリックして、足取りと行動履歴を追えます。</p>
+      {ecology && <TreeObservation trees={plants} creatures={creatures} areas={world.restAreas} onFocus={onFocusTree} onSelect={onSelect} />}
       {ecology && <FruitCarryComparison creatures={creatures} onSelect={onSelect} />}
       {ecology && <ForagingComparison creatures={creatures} onSelect={onSelect} />}
       {ecology && <RainRestComparison creatures={creatures} onSelect={onSelect} />}
