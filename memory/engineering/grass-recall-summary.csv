@@ -1,0 +1,11 @@
+trial,mode,directionDecisions,individuals,grassAtPlace,grassAtSource,zeroGrassAtPlace,arrivals,grassAtArrival,arrivalNoGrass,ownAteWithin6h,othersAteWithin6h,ownAteAfterArrival,othersAteAfterArrival,nonCompanionAteAfterArrival,ownMealsWithin6h,othersMealsWithin6h
+0,record,3756,41,1300,1506,2,16,442,0,6,22,2,4,3,6,35
+0,recall,3921,49,1555,1816,1,20,500,0,4,31,2,9,8,4,55
+1,record,4693,45,1604,1500,4,17,433,2,6,22,3,7,7,6,38
+1,recall,4643,62,1645,1970,9,34,758,4,9,37,7,16,16,9,87
+2,record,3825,50,1600,1825,6,16,447,2,7,32,2,5,5,8,79
+2,recall,4373,47,1596,1709,3,27,694,5,7,32,4,13,12,7,68
+3,record,3297,45,1288,1533,3,18,379,2,9,27,5,8,7,9,59
+3,recall,4496,57,1425,1852,10,29,648,6,4,34,2,12,12,4,88
+4,record,5195,50,1603,1730,3,21,565,3,9,35,4,13,10,9,65
+4,recall,6324,55,1579,1874,2,30,707,1,8,37,3,15,14,8,76

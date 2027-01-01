@@ -1,0 +1,11 @@
+trial,mode,observer,memoryMinute,minute,sequence,kind,grassId,eater,x,z
+2,record,creature_3@0,405,480,21,sprout,grass_seed_3864,,-18.855090827554772,-39.64788884864653
+2,record,creature_3@0,405,480,26,sprout,grass_seed_3916,,-22.878464373036422,-36.14997439122767
+2,record,creature_3@0,405,537,5,eat,grass_seed_2635,creature_3@0,-17.38616699305028,-34.47119354548327
+2,recall,creature_3@0,405,480,21,sprout,grass_seed_3864,,-18.855090827554772,-39.64788884864653
+2,recall,creature_3@0,405,480,26,sprout,grass_seed_3916,,-22.878464373036422,-36.14997439122767
+2,recall,creature_3@0,405,551,5,eat,grass_seed_2635,creature_3@0,-17.38616699305028,-34.47119354548327
+2,recall,creature_3@0,405,643,22,eat,grass_patch_24_15_blade_2,creature_20@635,-11.299398206579317,-29.155551838285756
+2,recall,creature_4@0,7925,8150,22,eat,grass_seed_19889,creature_20@635,-30.34562991066045,29.56876674032893
+2,recall,creature_4@0,7925,8187,11,eat,grass_seed_19119,creature_9@0,-32.216577099680414,31.69132946958607
+2,recall,creature_4@0,7925,8222,2,eat,grass_seed_18151,creature_0@0,-33.9260206797512,20.48710884656394
