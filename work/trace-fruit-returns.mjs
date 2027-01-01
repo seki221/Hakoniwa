@@ -11,7 +11,15 @@ export const returnPlugin = {
       assert.equal(code.split(anchor).length,2,anchor);
       code=code.replace(anchor,statement+'\n'+anchor);
     }
-    if (id.endsWith('/plantEcology.ts')) {
+    if (id.endsWith('/grassEcology.ts') && process.env.GRASS_RECALL_TRACE) {
+      const expired='if (!life || now >= life.expiresAt) continue;';
+      const depleted='if (reserves <= 0) continue;';
+      assert.equal(code.split(expired).length,2);
+      assert.equal(code.split(depleted).length,2);
+      code=code.replace(expired,'if (!life || now >= life.expiresAt) { globalThis.returnTrace.grassLost(blade); continue; }');
+      code=code.replace(depleted,'if (reserves <= 0) { globalThis.returnTrace.grassLost(blade); continue; }');
+      hook('germinations++;','globalThis.returnTrace.grassBorn(blade);');
+    } else if (id.endsWith('/plantEcology.ts')) {
       hook('reserves -= FRUIT_COST;','globalThis.returnTrace.form(fruits.at(-1));');
       hook('fruits.push({ ...food, position, isAvailable: true });','globalThis.returnTrace.ground(food,position,"drop");');
       hook('newSeeds.push(seedAt(food.id','globalThis.returnTrace.end(food,"rot");');
@@ -23,12 +31,17 @@ export const returnPlugin = {
       hook('leaveSeeds(world, [seedAt(food.id, food.fruit, food.position','globalThis.returnTrace.end(food,"rot");');
     } else if (id.endsWith('/movement.ts')) {
       if (!process.env.FRUIT_RECALL_TRACE) return;
-      hook('const { place, weight } = recall;', 'globalThis.returnTrace.recalled(creature, recall.place, recall.weight, context, creatures);');
+      hook('const { place, weight } = recall;', 'globalThis.returnTrace.recalled(creature, recall.place, recall.weight, context, creatures, "used");');
+      hook('if (shouldChooseNextAction && recallPlaces && creature.sharedExperience) {',
+        'if (process.env.GRASS_RECALL_TRACE && shouldChooseNextAction && !recallPlaces && globalThis.returnTrace.isDirectWander() && creature.sharedExperience) { const shadow = recallSharedPlace(creature); if (shadow) globalThis.returnTrace.recalled(creature, shadow.place, shadow.weight, context, creatures, "shadow"); }');
     } else if (id.endsWith('/foodSeeking.ts')) {
       if (!process.env.FRUIT_SIGHT) return;
       hook('if (!target) {','if (target?.kind === "FRUIT") globalThis.returnTrace.target(creature,target);');
     } else if (id.endsWith('/stepWorld.ts')) {
       hook('const action = act(before','globalThis.returnTrace.before(before,next.plantFoods);');
+      if (process.env.FRUIT_RECALL_TRACE)
+        hook("return updateWanderingCreature({ ...creature, state: 'WANDERING' }, neighbors, waterBasins, waterSources, limit, delta, world, recallPlaces);",
+          'globalThis.returnTrace.markDirectWander();');
       hook('world.grassBlades = grassBlades.filter','globalThis.returnTrace.grass(creature,grassBlades.find(b=>b.id===food.id));');
     } else return;
     return code;
@@ -36,8 +49,8 @@ export const returnPlugin = {
 };
 
 export function traceReturns(dir,replicate,mode) {
-  let t=0,seq=0;
-  const fruits=new Map(), lives=new Map(), events=[], before=new Map(), paths={}, grass=[], deaths=[], sights=[], samples={}, recalls=[], pending=new Map();
+  let t=0,seq=0,directWander=false;
+  const fruits=new Map(), lives=new Map(), events=[], before=new Map(), paths={}, grass=[], deaths=[], sights=[], samples={}, recalls=[], pending=new Map(), grassTimeline=[];
   const stamp=()=>[t,++seq];
   function life(c) {return lives.get(c.id);}
   const trace={
@@ -49,6 +62,7 @@ export function traceReturns(dir,replicate,mode) {
       if (!birth) trace.path(c);
     },
     before(c,foods) {
+      directWander=false;
       const at=stamp();
       before.set(c.id,{position:xy(c.position),stamp:at,foods,hunger:c.hunger,thirst:c.thirst});
       if (!process.env.FRUIT_SIGHT) return;
@@ -63,7 +77,15 @@ export function traceReturns(dir,replicate,mode) {
         sights.push(item);
       }
     },
-    recalled(c,place,weight,world,neighbors) {
+    initialGrass(blades) {
+      for (const blade of blades) if (blade.isEdible)
+        grassTimeline.push({kind:'initial',id:blade.id,at:stamp(),position:xy(blade.position)});
+    },
+    grassBorn(blade) { if (blade.isEdible) grassTimeline.push({kind:'sprout',id:blade.id,at:stamp(),position:xy(blade.position)}); },
+    grassLost(blade) { if (blade.isEdible) grassTimeline.push({kind:'wither',id:blade.id,at:stamp(),position:xy(blade.position)}); },
+    markDirectWander() { directWander=true; },
+    isDirectWander() { return directWander && mode === 'record'; },
+    recalled(c,place,weight,world,neighbors,kind) {
       const l=life(c);
       const distance=(p,q)=>Math.hypot(p.x-q.x,p.z-q.z);
       const treeById=new Map((world?.trees??[]).map(tree=>[tree.id,tree]));
@@ -79,7 +101,10 @@ export function traceReturns(dir,replicate,mode) {
       const nearby=neighbors.filter(other=>distance(other.position,place)<=10);
       const sourceGround=ground.filter(food=>distance(food.position,c.position)<=10);
       const sourceNeighbors=neighbors.filter(other=>distance(other.position,c.position)<=10);
-      const event={who:l.id,at:stamp(),from:xy(c.position),place:[place.x,place.z],
+      const grassBlades=(world?.grassBlades??[]).filter(blade=>blade.isEdible);
+      const event={who:l.id,kind,at:stamp(),from:xy(c.position),place:[place.x,place.z],
+        grassAtPlace:grassBlades.filter(blade=>distance(blade.position,place)<=10).length,
+        grassAtSource:grassBlades.filter(blade=>distance(blade.position,c.position)<=10).length,
         companion:c.partnerId??null,weight,experience:{food:place.food,water:place.water,rest:place.rest,age:place.age},
         hunger:c.hunger,trees:trees.map(tree=>({id:tree.id,position:[tree.x,tree.z]})),
         ground:groundNear.map(food=>({id:food.id,tree:food.fruit.parentId,position:xy(food.position)})),
@@ -105,7 +130,9 @@ export function traceReturns(dir,replicate,mode) {
             Math.hypot(f.position.x-event.place[0],f.position.z-event.place[1])<=10);
           const others=world.creatures.filter(other=>other.id!==c.id &&
             Math.hypot(other.position.x-event.place[0],other.position.z-event.place[1])<=10);
-          event.arrival={tick:t,position:xy(c.position),ground:fruit.map(f=>f.id),neighbors:others.map(o=>o.id)};
+          const grassCount=world.grassBlades.filter(blade=>blade.isEdible &&
+            Math.hypot(blade.position.x-event.place[0],blade.position.z-event.place[1])<=10).length;
+          event.arrival={tick:t,position:xy(c.position),ground:fruit.map(f=>f.id),neighbors:others.map(o=>o.id),grassCount};
         }
         if (elapsed<360) remaining.push(event);
         else event.ended='window';
@@ -124,7 +151,12 @@ export function traceReturns(dir,replicate,mode) {
       fruits.get(f.id).events.push({kind:'pick',at:stamp(),who:life(c).id,p:xy(f.position),edible:t+1e-6<f.fruit.decaysAt});
     },
     eat(c,f) {fruits.get(f.id).events.push({kind:'eat',at:stamp(),who:life(c).id,p:xy(c.position)});},
-    grass(c,b) {grass.push({who:life(c).id,t,at:stamp(),position:xy(c.position),foodPosition:xy(b.position)});},
+    grass(c,b) {
+      const at=stamp();
+      grass.push({who:life(c).id,id:b.id,t,at,position:xy(c.position),foodPosition:xy(b.position)});
+      if (process.env.GRASS_RECALL_TRACE && b.isEdible)
+        grassTimeline.push({kind:'eat',id:b.id,at,position:xy(b.position),who:life(c).id});
+    },
     death(c,causes) {
       deaths.push({who:life(c).id,t,causes,position:xy(c.position),hunger:c.hunger,thirst:c.thirst});
       for (const event of pending.get(c.id)??[]) event.ended='death';
@@ -143,14 +175,21 @@ export function traceReturns(dir,replicate,mode) {
         before:pre.position,at:pre.stamp,position:xy(c.position),state:c.state,hunger:pre.hunger,thirst:pre.thirst,near,
         reachable:near.filter(f=>f.d<=0.9).length,sight:near.length});
     },
-    async finish(result) {
+    async finish(result,world) {
+      if (process.env.GRASS_RECALL_TRACE) {
+        const count=kind=>grassTimeline.filter(event=>event.kind===kind).length;
+        assert.equal(count('sprout'),world.grassPopulation.germinations);
+        assert.equal(count('eat'),world.grassPopulation.grazed);
+        assert.equal(count('initial')+count('sprout')-count('wither')-count('eat'),
+          world.grassBlades.filter(blade=>blade.isEdible).length);
+      }
       const source = new URL('../memory/engineering/fruit-memory-trials.csv',import.meta.url);
       const [header,...lines] = (await readFile(source,'utf8')).trim().split(/\r?\n/);
       const cells = lines.find(line=>line.startsWith([result.seed,replicate,mode,''].join(','))).split(',');
       header.split(',').forEach((field,i)=>assert.equal(String(result[field]??''),cells[i],field));
       assert.equal(events.length,result.returns);
       for (const e of events) assert(e.exit<=e.t && Number.isInteger(e.exit));
-      await writeFile(join(dir,replicate+'-'+mode+'.json'),JSON.stringify({events,fruits:[...fruits.values()],paths,grass,deaths,sights,samples,recalls}));
+      await writeFile(join(dir,replicate+'-'+mode+'.json'),JSON.stringify({events,fruits:[...fruits.values()],paths,grass,deaths,sights,samples,recalls,grassTimeline}));
     },
   };
   globalThis.returnTrace=trace;

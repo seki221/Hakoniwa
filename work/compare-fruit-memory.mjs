@@ -37,6 +37,7 @@ async function run({ url, seed, replicate, mode }) {
   let deaths = 0, lastBirth = 0, maxGen = 0, extinct = null;
   const living = new Map();
   const trace = process.env.FRUIT_RETURN_DIR && traceReturns(process.env.FRUIT_RETURN_DIR,replicate,mode);
+  if (process.env.GRASS_RECALL_TRACE) trace?.initialGrass(world.grassBlades);
   function register(creature) {
     trace?.register(creature,tick);
     living.set(creature.id, { birth: tick, inside: new Set(), visited: new Set(), ate: new Set() });
@@ -117,7 +118,7 @@ async function run({ url, seed, replicate, mode }) {
   const result = { seed, replicate, mode, initial, weather: weather.digest('hex'),
     encounters, meals, returns, exposure, births, deaths, lifeMinutes, lastBirth, maxGen,
     alive: world.creatures.length, extinct };
-  await trace?.finish(result);
+  await trace?.finish(result,world);
   await writeFile(join(tmpdir(), 'fruit-memory-' + seed + '-' + replicate + '-' + mode + '.json'), JSON.stringify(result));
   return result;
 }
