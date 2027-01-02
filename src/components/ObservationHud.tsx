@@ -10,6 +10,7 @@ import GenerationComparison from './GenerationComparison';
 import PlantReplayControls, { type PlaybackProps } from './PlantReplayControls';
 import PlantComparison from './PlantComparison';
 import TreeObservation from './TreeObservation';
+import SavedLifeHistory from './SavedLifeHistory';
 import type { Tree } from '../types/vegetation';
 import {
   BEHAVIOR_LABELS, DEATH_CAUSE_LABELS, formatWorldTime, getRestAppearance, type ObservationEvent, type WorldObserver,
@@ -62,11 +63,12 @@ type ObservationHudProps = PlaybackProps & {
   onResumeWorld?: () => void;
   onPauseSave?: () => void;
   saveReady: boolean;
+  worldId: number | null;
   onSelect: (key: string) => void;
   onFocusTree: (tree: Tree) => void;
 };
 
-export default function ObservationHud({ observer, status, errorMessage, onRetrySave, onResumeWorld, onPauseSave, saveReady, onSelect, onFocusTree, ...playback }: ObservationHudProps) {
+export default function ObservationHud({ observer, status, errorMessage, onRetrySave, onResumeWorld, onPauseSave, saveReady, worldId, onSelect, onFocusTree, ...playback }: ObservationHudProps) {
   const [isOpen, setIsOpen] = useState(true);
   const contentId = useId();
   const { world, creatures, events, plantControl, generations } = useSyncExternalStore(observer.subscribe, observer.getSnapshot);
@@ -150,11 +152,11 @@ export default function ObservationHud({ observer, status, errorMessage, onRetry
           ))}
         </div>
       </details>
-      <details className="observation-disclosure">
+      {worldId === null ? <details className="observation-disclosure">
         <summary>出生・死亡履歴 <span>{events.length}</span></summary>
         <div className="observation-scroll"><EventList events={events} /></div>
         <p className="observation-note">この起動中の最新100件です。{!ecology && '上の累計は保存時点まで引き継がれます。'}</p>
-      </details>
+      </details> : <SavedLifeHistory worldId={worldId} status={status} />}
       <p className="observation-note">個体にカーソルで詳細 · クリックで固定 · Escで閉じる</p>
       </div>
     </aside>

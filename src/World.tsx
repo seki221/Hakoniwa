@@ -311,7 +311,7 @@ export default function World() {
         </Canvas>
       )}
       {loadedWorld ? (
-        <ObservationHud seed={loadedWorld.replay?.seed} mode={mode} onMode={setMode}
+        <ObservationHud seed={loadedWorld.replay?.seed} mode={mode} onMode={setMode} worldId={loadedWorld.id}
           observer={loadedWorld.observer} status={connectionStatus} errorMessage={connectionError} onSelect={selectKey} onFocusTree={focusOnTree}
           onRetrySave={() => saveActionsRef.current?.retry()} onResumeWorld={() => saveActionsRef.current?.resume()}
           onPauseSave={() => saveActionsRef.current?.pauseAndSave()} saveReady={saveReady} />

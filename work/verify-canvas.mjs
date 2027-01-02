@@ -102,6 +102,11 @@ try {
       let result = null;
       if (url.pathname === '/auth/v1/signup') result = { access_token: jwt, token_type: 'bearer', expires_in: 3600, refresh_token: 'test-refresh', user };
       else if (url.pathname === '/rest/v1/worlds') result = { id: 1, history_enabled: historyEnabled };
+      else if (url.pathname === '/rest/v1/creatures') {
+        result = url.searchParams.has('death_time') ? [{ id: 20, simulation_id: 'creature_19', name: 'creature_19',
+          generation: 0, parent_simulation_ids: [], birth_time: null,
+          death_time: { ...fixture.time, tick: 1 }, death_causes: ['OLD_AGE'] }] : [];
+      }
       else if (url.pathname === '/rest/v1/rpc/begin_creature_history') {
         const input = request.postDataJSON();
         savedSnapshots[0].state = { ...savedSnapshots[0].state, nextCreatureNumber: input.p_next_number };
