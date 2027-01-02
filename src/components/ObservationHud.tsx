@@ -61,11 +61,12 @@ type ObservationHudProps = PlaybackProps & {
   onRetrySave?: () => void;
   onResumeWorld?: () => void;
   onPauseSave?: () => void;
+  saveReady: boolean;
   onSelect: (key: string) => void;
   onFocusTree: (tree: Tree) => void;
 };
 
-export default function ObservationHud({ observer, status, errorMessage, onRetrySave, onResumeWorld, onPauseSave, onSelect, onFocusTree, ...playback }: ObservationHudProps) {
+export default function ObservationHud({ observer, status, errorMessage, onRetrySave, onResumeWorld, onPauseSave, saveReady, onSelect, onFocusTree, ...playback }: ObservationHudProps) {
   const [isOpen, setIsOpen] = useState(true);
   const contentId = useId();
   const { world, creatures, events, plantControl, generations } = useSyncExternalStore(observer.subscribe, observer.getSnapshot);
@@ -121,7 +122,7 @@ export default function ObservationHud({ observer, status, errorMessage, onRetry
         </div>
       ) : (
         <>
-          <ConnectionOverlay status={status} errorMessage={errorMessage} onRetry={onRetrySave} onResume={onResumeWorld} onPauseSave={onPauseSave} />
+          <ConnectionOverlay status={status} errorMessage={errorMessage} onRetry={onRetrySave} onResume={onResumeWorld} onPauseSave={onPauseSave} pauseReady={saveReady} />
           <p className="observation-note">ここでは食べられた草が同じ場所に生え直します。実験世界では種から育ちます。</p>
           <a className="observation-world-link" href="?world=plant-experiment">植物の実験世界を開く（保存なし）</a>
         </>

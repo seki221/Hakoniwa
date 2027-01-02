@@ -80,13 +80,39 @@ try {
   let historyEnabled = false;
   const historyRequests = [];
   const loadedTicks = [];
+  const loadedStates = [];
   let holdNextSave = false;
   let releaseHeldSave;
   let signalHeldSave;
   const heldSaveStarted = new Promise((resolve) => { signalHeldSave = resolve; });
   await page.addInitScript(() => {
     const interval = window.setInterval.bind(window);
-    window.setInterval = (handler, timeout, ...args) => interval(handler, timeout === 30_000 ? 1_000 : timeout, ...args);
+    window.setInterval = (handler, timeout, ...args) => timeout === 30_000
+      ? interval(() => { if (!window.blockHakoniwaTestAutoSave) handler(...args); }, 1_000)
+      : interval(handler, timeout, ...args);
+  });
+  // A fresh page normally advances immediately. Freeze animation frames only
+  // in this mocked test so the loaded individual can be inspected before a step.
+  await page.addInitScript(() => {
+    if (sessionStorage.getItem('hakoniwa-test-freeze-frames') !== '1') return;
+    const realRequest = window.requestAnimationFrame.bind(window);
+    const realCancel = window.cancelAnimationFrame.bind(window);
+    const queued = new Map();
+    let nextId = -1;
+    let frozen = true;
+    window.requestAnimationFrame = (callback) => {
+      if (!frozen) return realRequest(callback);
+      const id = nextId--;
+      queued.set(id, callback);
+      return id;
+    };
+    window.cancelAnimationFrame = (id) => { if (id < 0) queued.delete(id); else realCancel(id); };
+    window.releaseHakoniwaTestFrames = () => {
+      frozen = false;
+      sessionStorage.removeItem('hakoniwa-test-freeze-frames');
+      for (const callback of queued.values()) realRequest(callback);
+      queued.clear();
+    };
   });
   const user = { id: '00000000-0000-4000-8000-000000000001', aud: 'authenticated', role: 'authenticated', is_anonymous: true };
   const jwt = [Buffer.from('{}').toString('base64url'), Buffer.from(JSON.stringify({ sub: user.id, exp: Math.floor(Date.now() / 1000) + 3600 })).toString('base64url'), 'test'].join('.');
@@ -134,7 +160,10 @@ try {
           const tick = url.searchParams.get('tick');
           const rows = savedSnapshots.filter((entry) => !tick || entry.tick === Number(tick.slice(3))).sort((a, b) => b.tick - a.tick);
           const select = url.searchParams.get('select');
-          if (select === 'state' && rows[0]) loadedTicks.push(rows[0].tick);
+          if (select === 'state' && rows[0]) {
+            loadedTicks.push(rows[0].tick);
+            loadedStates.push(structuredClone(rows[0].state));
+          }
           result = select === 'id' ? rows.map(({ id }) => ({ id })) : select === 'tick' ? rows.slice(0, 1).map(({ tick }) => ({ tick })) : rows.slice(0, 1).map(({ state }) => ({ state }));
         }
       }
@@ -215,14 +244,34 @@ try {
   const pausedTime = await page.locator('.observation-hud__time').innerText();
   const pausedTick = Math.max(...savedSnapshots.map(({ tick }) => tick));
   assert.ok(pausedTick > heldTick, 'pause saves changes made during the preceding in-flight request');
+  const pausedState = structuredClone(savedSnapshots.find(({ tick }) => tick === pausedTick).state);
   await page.screenshot({ path: `${artifacts}/paused.png` });
   await page.waitForTimeout(1200);
   assert.equal(await page.locator('.observation-hud__time').innerText(), pausedTime, 'world time stays stopped');
   assert.equal(Math.max(...savedSnapshots.map(({ tick }) => tick)), pausedTick, 'paused world does not keep saving');
+  await roster.getByRole('button').first().click();
+  const readIndividual = async () => ({
+    state: await panel.locator('.creature-inspector__state').innerText(),
+    meters: await panel.locator('meter').evaluateAll((elements) => elements.map((element) => ({ label: element.getAttribute('aria-label'), value: element.value }))),
+    details: await panel.locator('.creature-properties').first().innerText(),
+  });
+  const beforeReload = await readIndividual();
+  await page.keyboard.press('Escape');
+  await page.evaluate(() => sessionStorage.setItem('hakoniwa-test-freeze-frames', '1'));
   await page.reload();
   await page.getByText('オンライン保存に接続済み', { exact: true }).waitFor();
   assert.equal(loadedTicks.at(-1), pausedTick, 'reload reads the exact paused snapshot');
-  await page.waitForFunction(() => document.querySelector('.connection-overlay__label').textContent === '保存しました');
+  assert.deepEqual(loadedStates.at(-1), pausedState, 'complete saved world is returned without changes');
+  assert.equal(await page.locator('.observation-hud__time').innerText(), pausedTime, 'reloaded time matches before the first simulation step');
+  await page.getByText('個体一覧', { exact: false }).click();
+  await roster.getByRole('button').first().click();
+  assert.deepEqual(await readIndividual(), beforeReload, 'individual state and meters match before the first simulation step');
+  await page.keyboard.press('Escape');
+  await page.evaluate(() => { window.blockHakoniwaTestAutoSave = true; window.releaseHakoniwaTestFrames(); });
+  await page.waitForFunction(() => {
+    const button = [...document.querySelectorAll('button')].find((item) => item.textContent === '保存して一時停止');
+    return button && !button.disabled;
+  });
   await page.waitForTimeout(250);
   failSave = true;
   await page.getByRole('button', { name: '保存して一時停止' }).click();
@@ -240,5 +289,5 @@ try {
   assert.deepEqual(historyRequests[failedIndex + 1].input, historyRequests[failedIndex].input, 'retry resends the exact failed transaction');
   assert.deepEqual(errors, [], 'no browser runtime errors');
   assert.ok(requests.some((request) => request.path.endsWith('/world_snapshots')), 'fixture went through snapshot deserialization');
-  console.log(JSON.stringify({ result: 'PASS', checks: ['observation lifecycle and ID reuse', 'bounded history', 'hover and leave', 'popup avoids HUD', 'click to pin', 'popup and roster scrolling', 'Escape', 'death history', '390px layout', 'pause during an in-flight save', 'paused time stays fixed', 'reload reads paused state', 'manual pause save failure', 'retry recovery', 'no runtime errors'], artifacts, mockedApiRequests: requests.length }));
+  console.log(JSON.stringify({ result: 'PASS', checks: ['observation lifecycle and ID reuse', 'bounded history', 'hover and leave', 'popup avoids HUD', 'click to pin', 'popup and roster scrolling', 'Escape', 'death history', '390px layout', 'pause during an in-flight save', 'paused time stays fixed', 'reload preserves the whole world and individual values before the first step', 'manual pause save failure', 'retry recovery', 'no runtime errors'], artifacts, mockedApiRequests: requests.length }));
 } finally { await browser.close(); }

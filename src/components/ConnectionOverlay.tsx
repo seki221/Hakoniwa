@@ -15,6 +15,7 @@ type ConnectionOverlayProps = {
   onRetry?: () => void;
   onResume?: () => void;
   onPauseSave?: () => void;
+  pauseReady?: boolean;
 };
 
 const statusLabels: Record<ConnectionStatus, string> = {
@@ -35,6 +36,7 @@ export function ConnectionOverlay({
   onRetry,
   onResume,
   onPauseSave,
+  pauseReady = false,
 }: ConnectionOverlayProps) {
   return (
     <aside className={`connection-overlay connection-overlay--${status.toLowerCase()}`}>
@@ -46,7 +48,8 @@ export function ConnectionOverlay({
         )}
         {(status === 'SAVE_ERROR' || status === 'SAVE_CONFLICT') && <div>未保存の変化は、この画面を閉じると失われる可能性があります。</div>}
         {status === 'PAUSED_SAVED' && <div>この状態で再読み込みできます。</div>}
-        {(status === 'READY' || status === 'SAVING' || status === 'SAVED') && onPauseSave && <button type="button" onClick={onPauseSave}>保存して一時停止</button>}
+        {(status === 'READY' || status === 'SAVING' || status === 'SAVED') && onPauseSave && <button type="button" disabled={!pauseReady} onClick={onPauseSave}>保存して一時停止</button>}
+        {status === 'READY' && onPauseSave && !pauseReady && <div>保存操作を準備中…</div>}
         {status === 'SAVE_ERROR' && <button type="button" onClick={onRetry}>保存を再試行</button>}
         {status === 'PAUSED_SAVED' && <button type="button" onClick={onResume}>世界を再開</button>}
       </div>
