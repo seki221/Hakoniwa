@@ -55,7 +55,8 @@ body {
 }
 
 .connection-overlay--connecting .connection-overlay__indicator,
-.connection-overlay--saving .connection-overlay__indicator {
+.connection-overlay--saving .connection-overlay__indicator,
+.connection-overlay--pausing .connection-overlay__indicator {
   background: #f3c96b;
   box-shadow: 0 0 0 3px rgb(243 201 107 / 18%);
 }

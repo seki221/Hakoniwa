@@ -72,3 +72,52 @@ await turn();
 assert.deepEqual(batches.map((batch) => batch.events.map((event) => event.kind)), [['birth'], ['death']], 'events created during a save are flushed once in order');
 assert.deepEqual(journal, []);
 console.log('PASS: in-flight birth and death batches');
+
+let pauseWorld = { tick: 0 };
+let pauseState = [];
+let pauseSaves = [];
+let resolveFirstPause;
+let rejectSecondPause;
+let resolveRetryPause;
+const pauseController = createSaveCoordinator({
+  current: () => pauseWorld,
+  version: (world) => world.tick,
+  snapshot: (world) => structuredClone(world),
+  changed: (phase) => pauseState.push(phase),
+  save: (world) => {
+    pauseSaves.push(world.tick);
+    if (pauseSaves.length === 1) return new Promise((resolve) => { resolveFirstPause = resolve; });
+    if (pauseSaves.length === 2) return new Promise((_, reject) => { rejectSecondPause = reject; });
+    return new Promise((resolve) => { resolveRetryPause = resolve; });
+  },
+});
+pauseController.pauseAndSave();
+assert.equal(pauseController.isPaused(), true);
+assert.equal(pauseState.at(-1), 'paused-saved', 'already saved world pauses without another request');
+assert.deepEqual(pauseSaves, []);
+assert.equal(pauseController.hasUnsavedChanges(), false);
+assert.equal(pauseController.resume(), true);
+pauseWorld = { tick: 1 };
+pauseController.request();
+pauseWorld = { tick: 2 };
+pauseController.pauseAndSave();
+assert.equal(pauseController.isPaused(), true, 'pause takes effect before the pending request finishes');
+assert.equal(pauseState.at(-1), 'pausing');
+assert.equal(pauseController.resume(), false);
+resolveFirstPause();
+await turn();
+assert.deepEqual(pauseSaves, [1, 2], 'after in-flight save, the paused state is saved');
+rejectSecondPause(new Error('offline'));
+await turn();
+assert.equal(pauseState.at(-1), 'failed');
+assert.equal(pauseController.isPaused(), true);
+assert.equal(pauseController.hasUnsavedChanges(), true);
+pauseController.retry();
+assert.deepEqual(pauseSaves, [1, 2, 2], 'failed pause save is retried unchanged');
+resolveRetryPause();
+await turn();
+assert.equal(pauseState.at(-1), 'paused-saved');
+assert.equal(pauseController.hasUnsavedChanges(), false);
+assert.equal(pauseController.isPaused(), true, 'successful retry does not automatically resume');
+assert.equal(pauseController.resume(), true);
+console.log('PASS: pause while saving, catch up, failure, retry and manual resume');

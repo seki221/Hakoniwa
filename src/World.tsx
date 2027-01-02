@@ -35,7 +35,7 @@ type WorldSceneProps = {
   mode: ReplayMode;
   worldId: number | null;
   onSaveStatusChange: (status: ConnectionStatus, errorMessage?: string) => void;
-  saveActionsRef: React.RefObject<{ retry: () => void; resume: () => boolean } | null>;
+  saveActionsRef: React.RefObject<{ retry: () => void; resume: () => boolean; pauseAndSave: () => void } | null>;
   observer: WorldObserver;
   selection: InspectionSelection | null;
   onHover: (id: string | null) => void;
@@ -136,20 +136,28 @@ function WorldScene({
       },
       changed: (phase, error) => {
         const statuses: Record<typeof phase, ConnectionStatus> = {
-          saved: 'SAVED', saving: 'SAVING', failed: 'SAVE_ERROR', conflict: 'SAVE_CONFLICT', 'paused-saved': 'PAUSED_SAVED',
+          saved: 'SAVED', saving: 'SAVING', pausing: 'PAUSING', failed: 'SAVE_ERROR', conflict: 'SAVE_CONFLICT', 'paused-saved': 'PAUSED_SAVED',
         };
         onSaveStatusChange(statuses[phase], error ? formatError(error) : undefined);
       },
     });
     coordinator.current = instance;
-    saveActionsRef.current = instance;
+    saveActionsRef.current = {
+      ...instance,
+      pauseAndSave: () => {
+        instance.pauseAndSave();
+        observer.record(currentWorld.current, [], undefined, 'end');
+        observer.publish();
+        setWorld(currentWorld.current);
+      },
+    };
     const intervalId = window.setInterval(() => { if (!document.hidden) instance.request(); }, SAVE_INTERVAL_MILLISECONDS);
     const onBeforeUnload = (event: BeforeUnloadEvent) => {
-      if (instance.isPaused()) event.preventDefault();
+      if (instance.isPaused() && instance.hasUnsavedChanges()) event.preventDefault();
     };
     window.addEventListener('beforeunload', onBeforeUnload);
     return () => { window.clearInterval(intervalId); window.removeEventListener('beforeunload', onBeforeUnload); instance.dispose(); coordinator.current = null; saveActionsRef.current = null; };
-  }, [onSaveStatusChange, saveActionsRef, worldId]);
+  }, [onSaveStatusChange, observer, saveActionsRef, worldId]);
 
   return (
     <>
@@ -187,7 +195,7 @@ export default function World() {
   const [connectionStatus, setConnectionStatus] =
     useState<ConnectionStatus>('CONNECTING');
   const [connectionError, setConnectionError] = useState<string>();
-  const saveActionsRef = useRef<{ retry: () => void; resume: () => boolean } | null>(null);
+  const saveActionsRef = useRef<{ retry: () => void; resume: () => boolean; pauseAndSave: () => void } | null>(null);
 
   useEffect(() => {
     if (experiment) return;
@@ -295,7 +303,8 @@ export default function World() {
       {loadedWorld ? (
         <ObservationHud seed={loadedWorld.replay?.seed} mode={mode} onMode={setMode}
           observer={loadedWorld.observer} status={connectionStatus} errorMessage={connectionError} onSelect={selectKey} onFocusTree={focusOnTree}
-          onRetrySave={() => saveActionsRef.current?.retry()} onResumeWorld={() => saveActionsRef.current?.resume()} />
+          onRetrySave={() => saveActionsRef.current?.retry()} onResumeWorld={() => saveActionsRef.current?.resume()}
+          onPauseSave={() => saveActionsRef.current?.pauseAndSave()} />
       ) : (
         <aside className="observation-hud" aria-label="箱庭の接続">
           <ConnectionOverlay status={connectionStatus} errorMessage={connectionError} />

@@ -1,6 +1,6 @@
 import { WorldSaveConflict } from './errors';
 
-export type SavePhase = 'saved' | 'saving' | 'failed' | 'conflict' | 'paused-saved';
+export type SavePhase = 'saved' | 'saving' | 'pausing' | 'failed' | 'conflict' | 'paused-saved';
 
 type Options<T> = {
   current: () => T;
@@ -28,7 +28,7 @@ export function createSaveCoordinator<T>(options: Options<T>) {
     if (!failed && options.version(options.current()) === savedVersion) return;
     busy = true;
     requested = false;
-    publish('saving');
+    publish(paused ? 'pausing' : 'saving');
     try {
       do {
         const value = failed ?? options.snapshot(options.current());
@@ -56,6 +56,17 @@ export function createSaveCoordinator<T>(options: Options<T>) {
   }
 
   return {
+    pauseAndSave() {
+      if (disposed || paused || conflict) return;
+      paused = true;
+      if (busy) {
+        publish('pausing');
+      } else if (options.version(options.current()) === savedVersion && !failed) {
+        publish('paused-saved');
+      } else {
+        void flush(true);
+      }
+    },
     request() {
       if (busy) { requested = true; return; }
       void flush();
@@ -68,6 +79,7 @@ export function createSaveCoordinator<T>(options: Options<T>) {
       return true;
     },
     isPaused: () => paused,
+    hasUnsavedChanges: () => busy || failed !== undefined || options.version(options.current()) !== savedVersion,
     dispose() { disposed = true; },
   };
 }

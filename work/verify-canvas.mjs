@@ -79,6 +79,11 @@ try {
   let failSave = false;
   let historyEnabled = false;
   const historyRequests = [];
+  const loadedTicks = [];
+  let holdNextSave = false;
+  let releaseHeldSave;
+  let signalHeldSave;
+  const heldSaveStarted = new Promise((resolve) => { signalHeldSave = resolve; });
   await page.addInitScript(() => {
     const interval = window.setInterval.bind(window);
     window.setInterval = (handler, timeout, ...args) => interval(handler, timeout === 30_000 ? 1_000 : timeout, ...args);
@@ -104,6 +109,10 @@ try {
         const input = request.postDataJSON();
         historyRequests.push({ input, failed: failSave });
         if (failSave) return route.fulfill({ status: 403, contentType: 'application/json', body: JSON.stringify({ code: '42501', message: '保存権限の検証用エラー' }) });
+        if (holdNextSave) {
+          holdNextSave = false;
+          await new Promise((resolve) => { releaseHeldSave = resolve; signalHeldSave(); });
+        }
         savedSnapshots.push({ id: input.p_state.time.tick + 10, tick: input.p_state.time.tick, state: input.p_state });
         result = null;
       }
@@ -125,6 +134,7 @@ try {
           const tick = url.searchParams.get('tick');
           const rows = savedSnapshots.filter((entry) => !tick || entry.tick === Number(tick.slice(3))).sort((a, b) => b.tick - a.tick);
           const select = url.searchParams.get('select');
+          if (select === 'state' && rows[0]) loadedTicks.push(rows[0].tick);
           result = select === 'id' ? rows.map(({ id }) => ({ id })) : select === 'tick' ? rows.slice(0, 1).map(({ tick }) => ({ tick })) : rows.slice(0, 1).map(({ state }) => ({ state }));
         }
       }
@@ -193,8 +203,29 @@ try {
   const bounds = await panel.boundingBox();
   assert.ok(bounds.x >= 0 && bounds.x + bounds.width <= 390, 'narrow layout stays within the viewport');
   await page.screenshot({ path: `${artifacts}/narrow.png` });
+  await page.keyboard.press('Escape');
+  holdNextSave = true;
+  await Promise.race([heldSaveStarted, new Promise((_, reject) => setTimeout(() => reject(new Error('timed out waiting for save')), 15_000))]);
+  const heldTick = historyRequests.at(-1).input.p_state.time.tick;
+  await page.waitForTimeout(400);
+  await page.getByRole('button', { name: '保存して一時停止' }).click();
+  await page.getByText('一時停止中 · 保存しています…', { exact: true }).waitFor();
+  releaseHeldSave();
+  await page.getByText('保存しました · 一時停止中', { exact: true }).waitFor();
+  const pausedTime = await page.locator('.observation-hud__time').innerText();
+  const pausedTick = Math.max(...savedSnapshots.map(({ tick }) => tick));
+  assert.ok(pausedTick > heldTick, 'pause saves changes made during the preceding in-flight request');
+  await page.screenshot({ path: `${artifacts}/paused.png` });
+  await page.waitForTimeout(1200);
+  assert.equal(await page.locator('.observation-hud__time').innerText(), pausedTime, 'world time stays stopped');
+  assert.equal(Math.max(...savedSnapshots.map(({ tick }) => tick)), pausedTick, 'paused world does not keep saving');
+  await page.reload();
+  await page.getByText('オンライン保存に接続済み', { exact: true }).waitFor();
+  assert.equal(loadedTicks.at(-1), pausedTick, 'reload reads the exact paused snapshot');
   await page.waitForFunction(() => document.querySelector('.connection-overlay__label').textContent === '保存しました');
+  await page.waitForTimeout(250);
   failSave = true;
+  await page.getByRole('button', { name: '保存して一時停止' }).click();
   await page.waitForFunction(() => document.querySelector('.connection-overlay__label').textContent === '保存に失敗したため一時停止しました');
   assert.match(await page.locator('.connection-overlay__error').innerText(), /保存権限の検証用エラー.*42501/);
   await page.screenshot({ path: `${artifacts}/save-error.png` });
@@ -209,5 +240,5 @@ try {
   assert.deepEqual(historyRequests[failedIndex + 1].input, historyRequests[failedIndex].input, 'retry resends the exact failed transaction');
   assert.deepEqual(errors, [], 'no browser runtime errors');
   assert.ok(requests.some((request) => request.path.endsWith('/world_snapshots')), 'fixture went through snapshot deserialization');
-  console.log(JSON.stringify({ result: 'PASS', checks: ['observation lifecycle and ID reuse', 'bounded history', 'hover and leave', 'popup avoids HUD', 'click to pin', 'popup and roster scrolling', 'Escape', 'death history', '390px layout', 'save success', 'save error with code', 'retry recovery', 'no runtime errors'], artifacts, mockedApiRequests: requests.length }));
+  console.log(JSON.stringify({ result: 'PASS', checks: ['observation lifecycle and ID reuse', 'bounded history', 'hover and leave', 'popup avoids HUD', 'click to pin', 'popup and roster scrolling', 'Escape', 'death history', '390px layout', 'pause during an in-flight save', 'paused time stays fixed', 'reload reads paused state', 'manual pause save failure', 'retry recovery', 'no runtime errors'], artifacts, mockedApiRequests: requests.length }));
 } finally { await browser.close(); }
