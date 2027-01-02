@@ -51,7 +51,7 @@ assert.equal(observer.getSnapshot().events.length, 100, 'history stays bounded')
 unsubscribe();
 assert.match(describeCreatureBehavior({ ...first, state: 'RESTING', thirst: 20, targetWaterSourceId: 'pond' }), /同じ水場へ/);
 assert.match(describeCreatureBehavior({ ...first, state: 'EATING', hunger: 100 }), /その場に留まって/);
-assert.match(describeCreatureBehavior({ ...first, state: 'WANDERING', thirst: 0, wanderDirection: new first.position.constructor() }), /立ち止まり/);
+assert.match(describeCreatureBehavior({ ...first, state: 'WANDERING', thirst: 0, hunger: 100, wanderDirection: new first.position.constructor() }), /立ち止まり/);
 
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE_PATH || 'playwright');
 const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH, headless: true, args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
@@ -64,6 +64,7 @@ try {
   const fixture = createInitialWorld();
   delete fixture.trees;
   delete fixture.fieldLimit; // Use the original close-up camera for the hover fixture.
+  delete fixture.restAreas; // The default world's areas do not fit the legacy field.
   fixture.waterBasins = [];
   fixture.waterSources = [];
   fixture.creatures = fixture.creatures.map((creature, index) => {
@@ -71,7 +72,7 @@ try {
     const z = index ? -8 + Math.floor(index / 5) * 2 : 0;
     return { ...creature, position: new creature.position.constructor(x, getTerrainHeightAtPosition(x, z, []) + 0.62, z),
       velocity: new creature.velocity.constructor(), wanderDirection: new creature.wanderDirection.constructor(),
-      wanderTimer: 9999, reproductionTimer: 9999, age: index === 19 ? creature.lifeExpectancy - 0.6 : creature.age };
+      hunger: 100, thirst: 0, wanderTimer: 9999, reproductionTimer: 9999, age: index === 19 ? creature.lifeExpectancy - 0.6 : creature.age };
   });
   const stored = JSON.parse(JSON.stringify(fixture));
   let savedSnapshots = [{ id: 1, tick: stored.time.tick, state: stored }];
@@ -122,7 +123,10 @@ try {
   });
   await page.goto(process.env.BASE_URL || 'http://127.0.0.1:5173/');
   await page.locator('.observation-hud').waitFor();
-  await page.locator('.observation-hud').getByText('死亡 1', { exact: false }).waitFor();
+  await page.locator('.observation-hud').getByText('死亡 1', { exact: false }).waitFor().catch(async (error) => {
+    console.error('HUD:', await page.locator('.observation-hud').innerText(), 'page errors:', errors);
+    throw error;
+  });
   assert.equal(await page.locator('canvas').count(), 1);
   await page.evaluate(() => {
     window.testCanvasWheels = 0;
