@@ -121,3 +121,47 @@ assert.equal(pauseController.hasUnsavedChanges(), false);
 assert.equal(pauseController.isPaused(), true, 'successful retry does not automatically resume');
 assert.equal(pauseController.resume(), true);
 console.log('PASS: pause while saving, catch up, failure, retry and manual resume');
+
+let marker = false;
+let markerError = false;
+const markerPhases = [];
+let markerWorld = { tick: 1 };
+const persistent = createSaveCoordinator({
+  current: () => markerWorld,
+  version: (world) => world.tick,
+  snapshot: (world) => structuredClone(world),
+  save: async () => {},
+  changed: (phase) => markerPhases.push(phase),
+  persistPause: (value) => { if (markerError) throw Error('storage unavailable'); marker = value; },
+});
+persistent.pauseAndSave();
+assert.equal(marker, true, 'an already-saved pause is retained');
+assert.equal(markerPhases.at(-1), 'paused-saved');
+const restored = createSaveCoordinator({
+  current: () => markerWorld, version: (world) => world.tick, snapshot: structuredClone,
+  save: async () => {}, changed: () => {}, initialPaused: marker,
+  persistPause: (value) => { marker = value; },
+});
+assert.equal(restored.isPaused(), true, 'reload starts paused');
+assert.equal(restored.resume(), true);
+assert.equal(marker, false, 'manual resume clears the retained pause');
+markerError = true;
+assert.equal(persistent.resume(), false, 'storage failure never resumes silently');
+assert.equal(persistent.isPaused(), true);
+assert.equal(markerPhases.at(-1), 'failed');
+assert.equal(persistent.hasUnsavedChanges(), true, 'unretained pause warns before navigation');
+markerError = false;
+persistent.retry();
+assert.equal(markerPhases.at(-1), 'paused-saved');
+assert.equal(persistent.resume(), true);
+assert.equal(marker, false);
+markerWorld = { tick: 2 };
+markerError = true;
+persistent.pauseAndSave();
+await turn();
+assert.equal(markerPhases.at(-1), 'failed', 'storage error after world save is visible');
+assert.equal(persistent.isPaused(), true);
+markerError = false;
+persistent.retry();
+assert.equal(markerPhases.at(-1), 'paused-saved', 'retry can finish retaining an already-saved pause');
+console.log('PASS: reload pause marker, manual resume and storage failure recovery');

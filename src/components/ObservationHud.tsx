@@ -92,7 +92,7 @@ export default function ObservationHud({ observer, status, errorMessage, onRetry
         </button>
       </div>
       {!isOpen && !ecology && (status === 'SAVE_ERROR' || status === 'SAVE_CONFLICT' || status === 'PAUSED_SAVED' || status === 'PAUSING') && (
-        <ConnectionOverlay status={status} errorMessage={errorMessage} onRetry={onRetrySave} onResume={onResumeWorld} />
+        <ConnectionOverlay status={status} errorMessage={errorMessage} onRetry={onRetrySave} onResume={onResumeWorld} pauseReady={saveReady} />
       )}
       <div id={contentId} hidden={!isOpen}>
       <div className="observation-hud__time">{formatWorldTime(world.time)}</div>

@@ -8,13 +8,16 @@ type Options<T> = {
   snapshot: (value: T) => T;
   save: (value: T) => Promise<void>;
   changed: (phase: SavePhase, error?: unknown) => void;
+  initialPaused?: boolean;
+  persistPause?: (paused: boolean) => void;
 };
 
 /** Serializes saves and retains the exact failed request until it is confirmed. */
 export function createSaveCoordinator<T>(options: Options<T>) {
   let savedVersion = options.version(options.current());
   let failed: T | undefined;
-  let paused = false;
+  let paused = options.initialPaused ?? false;
+  let pauseMarkerFailed = false;
   let conflict = false;
   let busy = false;
   let requested = false;
@@ -22,6 +25,18 @@ export function createSaveCoordinator<T>(options: Options<T>) {
   const publish = (phase: SavePhase, error?: unknown) => {
     if (!disposed) options.changed(phase, error);
   };
+
+  function confirmPaused() {
+    if (disposed) return;
+    try {
+      options.persistPause?.(true);
+      pauseMarkerFailed = false;
+      publish('paused-saved');
+    } catch (error) {
+      pauseMarkerFailed = true;
+      publish('failed', error);
+    }
+  }
 
   async function flush(retry = false): Promise<void> {
     if (disposed || busy || conflict || (paused && !retry)) return;
@@ -44,7 +59,8 @@ export function createSaveCoordinator<T>(options: Options<T>) {
         }
         break;
       } while (!disposed);
-      publish(paused ? 'paused-saved' : 'saved');
+      if (paused) confirmPaused();
+      else publish('saved');
     } catch (error) {
       // Snapshot the in-flight value before awaiting; do not replace it on retry.
       paused = true;
@@ -62,7 +78,7 @@ export function createSaveCoordinator<T>(options: Options<T>) {
       if (busy) {
         publish('pausing');
       } else if (options.version(options.current()) === savedVersion && !failed) {
-        publish('paused-saved');
+        confirmPaused();
       } else {
         void flush(true);
       }
@@ -71,15 +87,25 @@ export function createSaveCoordinator<T>(options: Options<T>) {
       if (busy) { requested = true; return; }
       void flush();
     },
-    retry() { void flush(true); },
+    retry() {
+      if (paused && !busy && !conflict && !failed && options.version(options.current()) === savedVersion) confirmPaused();
+      else void flush(true);
+    },
     resume() {
-      if (!paused || busy || conflict || failed || options.version(options.current()) !== savedVersion) return false;
+      if (!paused || busy || conflict || failed || pauseMarkerFailed || options.version(options.current()) !== savedVersion) return false;
+      try {
+        options.persistPause?.(false);
+      } catch (error) {
+        pauseMarkerFailed = true;
+        publish('failed', error);
+        return false;
+      }
       paused = false;
       publish('saved');
       return true;
     },
     isPaused: () => paused,
-    hasUnsavedChanges: () => busy || failed !== undefined || options.version(options.current()) !== savedVersion,
+    hasUnsavedChanges: () => busy || failed !== undefined || pauseMarkerFailed || options.version(options.current()) !== savedVersion,
     dispose() { disposed = true; },
   };
 }

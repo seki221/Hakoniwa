@@ -27,7 +27,7 @@ const statusLabels: Record<ConnectionStatus, string> = {
   SAVE_ERROR: '保存に失敗したため一時停止しました',
   SAVE_CONFLICT: '保存が競合したため一時停止しました',
   PAUSED_SAVED: '保存しました · 一時停止中',
-  ERROR: 'Supabaseへ接続できません',
+  ERROR: '箱庭を読み込めませんでした',
 };
 
 export function ConnectionOverlay({
@@ -47,11 +47,11 @@ export function ConnectionOverlay({
           <div className="connection-overlay__error">{errorMessage}</div>
         )}
         {(status === 'SAVE_ERROR' || status === 'SAVE_CONFLICT') && <div>未保存の変化は、この画面を閉じると失われる可能性があります。</div>}
-        {status === 'PAUSED_SAVED' && <div>この状態で再読み込みできます。</div>}
+        {status === 'PAUSED_SAVED' && <div>このタブでは再読み込み後も一時停止します。</div>}
         {(status === 'READY' || status === 'SAVING' || status === 'SAVED') && onPauseSave && <button type="button" disabled={!pauseReady} onClick={onPauseSave}>保存して一時停止</button>}
         {status === 'READY' && onPauseSave && !pauseReady && <div>保存操作を準備中…</div>}
         {status === 'SAVE_ERROR' && <button type="button" onClick={onRetry}>保存を再試行</button>}
-        {status === 'PAUSED_SAVED' && <button type="button" onClick={onResume}>世界を再開</button>}
+        {status === 'PAUSED_SAVED' && <button type="button" disabled={!pauseReady} onClick={onResume}>世界を再開</button>}
       </div>
     </aside>
   );

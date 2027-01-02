@@ -14,6 +14,7 @@ import ObservationCamera from './components/ObservationCamera';
 import { ensureAnonymousSession } from './lib/auth';
 import { cloneWorldForSave, loadOrCreateWorld, saveWorldWithHistory } from './lib/worldPersistence';
 import { createSaveCoordinator } from './lib/saveCoordinator';
+import { readPauseSession, writePauseSession } from './lib/pauseSession';
 import { collectCreatureHistory, type CreatureHistoryChange } from './simulation/creatureHistory';
 import { createInitialWorld, createPlantExperiment } from './simulation/createInitialWorld';
 import { createPlantReplay, REPLAY_STEP_SECONDS, type PlantReplay, type ReplayMode } from './simulation/plantReplay';
@@ -31,6 +32,7 @@ type HistorySave = { world: WorldState; changes: CreatureHistoryChange[] };
 
 type WorldSceneProps = {
   initialWorld: WorldState;
+  initialPaused: boolean;
   replay?: PlantReplay;
   mode: ReplayMode;
   worldId: number | null;
@@ -49,7 +51,7 @@ type WorldSceneProps = {
 };
 
 function WorldScene({
-  initialWorld, replay, mode,
+  initialWorld, initialPaused, replay, mode,
   worldId,
   onSaveStatusChange, onSaveReadyChange, saveActionsRef,
   observer, selection, onHover, onSelect, onPin, onClose, onEnter, onLeave, focusTree,
@@ -127,6 +129,8 @@ function WorldScene({
     if (worldId === null) return;
     let savedTick = currentWorld.current.time.tick;
     const instance = createSaveCoordinator({
+      initialPaused,
+      persistPause: (paused) => writePauseSession(worldId, paused),
       current: () => ({ world: currentWorld.current, changes: pendingHistory.current }),
       version: (value) => value.world.time.tick,
       snapshot: (value) => ({ world: cloneWorldForSave(value.world), changes: structuredClone(value.changes) }),
@@ -159,7 +163,7 @@ function WorldScene({
     };
     window.addEventListener('beforeunload', onBeforeUnload);
     return () => { window.clearInterval(intervalId); window.removeEventListener('beforeunload', onBeforeUnload); instance.dispose(); coordinator.current = null; saveActionsRef.current = null; onSaveReadyChange(false); };
-  }, [onSaveReadyChange, onSaveStatusChange, observer, saveActionsRef, worldId]);
+  }, [initialPaused, onSaveReadyChange, onSaveStatusChange, observer, saveActionsRef, worldId]);
 
   return (
     <>
@@ -183,6 +187,7 @@ export default function World() {
   const [loadedWorld, setLoadedWorld] = useState<{
     id: number | null;
     state: WorldState;
+    paused: boolean;
     replay?: PlantReplay;
     observer: WorldObserver;
   } | null>(() => {
@@ -190,7 +195,7 @@ export default function World() {
     const seed = new URLSearchParams(window.location.search).get('seed');
     const replay = seed === '97' || seed === '42' ? createPlantReplay(Number(seed)) : undefined;
     const state = replay?.initial ?? createPlantExperiment();
-    return { id: null, state, replay, observer: createWorldObserver(state) };
+    return { id: null, state, paused: false, replay, observer: createWorldObserver(state) };
   });
   const [selection, setSelection] = useState<InspectionSelection | null>(null);
   const hoverTimeout = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -208,10 +213,11 @@ export default function World() {
       try {
         const user = await ensureAnonymousSession();
         const loaded = await loadOrCreateWorld(user, createInitialWorld);
+        const paused = readPauseSession(loaded.worldId);
 
         if (isActive) {
-          setLoadedWorld({ id: loaded.worldId, state: loaded.world, observer: createWorldObserver(loaded.world) });
-          setConnectionStatus('READY');
+          setLoadedWorld({ id: loaded.worldId, state: loaded.world, paused, observer: createWorldObserver(loaded.world) });
+          setConnectionStatus(paused ? 'PAUSED_SAVED' : 'READY');
         }
       } catch (error) {
         if (isActive) {
@@ -293,7 +299,7 @@ export default function World() {
           }}
         >
           <WorldScene
-            initialWorld={loadedWorld.state} replay={loadedWorld.replay} mode={mode}
+            initialWorld={loadedWorld.state} initialPaused={loadedWorld.paused} replay={loadedWorld.replay} mode={mode}
             worldId={loadedWorld.id} focusTree={focusTree}
             onSaveStatusChange={handleSaveStatusChange}
             onSaveReadyChange={setSaveReady}
