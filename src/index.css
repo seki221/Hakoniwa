@@ -76,6 +76,9 @@ body {
   overflow-wrap: anywhere;
 }
 
+.connection-overlay button { pointer-events: auto; margin-top: 8px; }
+.connection-overlay--save_conflict .connection-overlay__indicator { background: #ff7c72; }
+
 .observation-hud,
 .creature-inspector {
   color: #f1f4ee;

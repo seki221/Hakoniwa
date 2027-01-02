@@ -232,6 +232,10 @@ const deserializeWorld = (stored: StoredWorldState): WorldState => ({
   })),
 });
 
+// Save requests must not share mutable objects with the running simulation.
+export const cloneWorldForSave = (world: WorldState): WorldState =>
+  deserializeWorld(structuredClone(serializeWorld(world)));
+
 const insertSnapshot = async (
   worldId: number,
   world: WorldState,

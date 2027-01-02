@@ -176,10 +176,13 @@ try {
   await page.screenshot({ path: `${artifacts}/narrow.png` });
   await page.waitForFunction(() => document.querySelector('.connection-overlay__label').textContent === '保存しました');
   failSave = true;
-  await page.waitForFunction(() => document.querySelector('.connection-overlay__label').textContent === '箱庭を保存できませんでした');
+  await page.waitForFunction(() => document.querySelector('.connection-overlay__label').textContent === '保存に失敗したため一時停止しました');
   assert.match(await page.locator('.connection-overlay__error').innerText(), /保存権限の検証用エラー.*42501/);
   await page.screenshot({ path: `${artifacts}/save-error.png` });
   failSave = false;
+  await page.getByRole('button', { name: '保存を再試行' }).click();
+  await page.waitForFunction(() => document.querySelector('.connection-overlay__label').textContent === '保存しました · 一時停止中');
+  await page.getByRole('button', { name: '世界を再開' }).click();
   await page.waitForFunction(() => document.querySelector('.connection-overlay__label').textContent === '保存しました');
   assert.deepEqual(errors, [], 'no browser runtime errors');
   assert.ok(requests.some((request) => request.path.endsWith('/world_snapshots')), 'fixture went through snapshot deserialization');

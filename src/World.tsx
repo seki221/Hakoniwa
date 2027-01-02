@@ -12,12 +12,13 @@ import { updateGroundWetness } from './scene/groundWetness';
 import DistantTerrain from './components/DistantTerrain';
 import ObservationCamera from './components/ObservationCamera';
 import { ensureAnonymousSession } from './lib/auth';
-import { loadOrCreateWorld, saveWorld } from './lib/worldPersistence';
+import { cloneWorldForSave, loadOrCreateWorld, saveWorld } from './lib/worldPersistence';
+import { createSaveCoordinator } from './lib/saveCoordinator';
 import { createInitialWorld, createPlantExperiment } from './simulation/createInitialWorld';
 import { createPlantReplay, REPLAY_STEP_SECONDS, type PlantReplay, type ReplayMode } from './simulation/plantReplay';
 import { stepPlantComparison, stepWorld } from './simulation/stepWorld';
 import { LEGACY_FIELD_LIMIT } from './simulation/systems/space';
-import { formatError, WorldSaveConflict } from './lib/errors';
+import { formatError } from './lib/errors';
 import type { WorldState } from './types/world';
 import type { Tree } from './types/vegetation';
 import ObservationHud from './components/ObservationHud';
@@ -32,6 +33,7 @@ type WorldSceneProps = {
   mode: ReplayMode;
   worldId: number | null;
   onSaveStatusChange: (status: ConnectionStatus, errorMessage?: string) => void;
+  saveActionsRef: React.RefObject<{ retry: () => void; resume: () => boolean } | null>;
   observer: WorldObserver;
   selection: InspectionSelection | null;
   onHover: (id: string | null) => void;
@@ -46,16 +48,14 @@ type WorldSceneProps = {
 function WorldScene({
   initialWorld, replay, mode,
   worldId,
-  onSaveStatusChange,
+  onSaveStatusChange, saveActionsRef,
   observer, selection, onHover, onSelect, onPin, onClose, onEnter, onLeave, focusTree,
 }: WorldSceneProps) {
   const [world, setWorld] = useState(initialWorld);
   const currentWorld = useRef(initialWorld);
   const [initialControl] = useState(() => initialWorld.plantEcology ? { ...initialWorld, creatures: [] } : null);
   const plantControl = useRef<WorldState | null>(initialControl);
-  const saveInProgress = useRef(false);
-  const lastSavedTick = useRef(initialWorld.time.tick);
-  const saveConflict = useRef(false);
+  const coordinator = useRef<ReturnType<typeof createSaveCoordinator<WorldState>> | null>(null);
   const distantTerrain = useRef<Mesh>(null);
   const groundWetness = useRef(0);
   const accumulated = useRef(0);
@@ -63,7 +63,7 @@ function WorldScene({
   const pendingRender = useRef(false);
 
   useFrame((_, delta) => {
-    if (document.hidden || saveConflict.current) return;
+    if (document.hidden || coordinator.current?.isPaused()) return;
     const fastForward = !!replay && typeof mode === 'number';
     if (replay) {
       if (mode === 'pause' || (fastForward && currentWorld.current.time.tick >= mode)) {
@@ -97,6 +97,9 @@ function WorldScene({
         groundWetness.current, previous.weather, dt * previous.time.speed,
       );
       currentWorld.current = next;
+      if (worldId !== null && (deaths.length > 0 || (next.populationTotals?.births ?? 0) !== (previous.populationTotals?.births ?? 0))) {
+        coordinator.current?.request();
+      }
       more = fastForward && next.time.tick < mode && performance.now() < deadline;
       observer.record(next, deaths, plantControl.current?.plantEcology, replay ? (more ? 'batch' : 'end') : undefined);
     } while (more);
@@ -114,31 +117,27 @@ function WorldScene({
 
   useEffect(() => {
     if (worldId === null) return;
-    const save = async () => {
-      if (saveInProgress.current || saveConflict.current || document.hidden
-        || currentWorld.current.time.tick === lastSavedTick.current) {
-        return;
-      }
-
-      saveInProgress.current = true;
-      onSaveStatusChange('SAVING');
-      const worldToSave = currentWorld.current;
-
-      try {
-        await saveWorld(worldId, worldToSave);
-        lastSavedTick.current = worldToSave.time.tick;
-        onSaveStatusChange('SAVED');
-      } catch (error) {
-        saveConflict.current = error instanceof WorldSaveConflict;
-        onSaveStatusChange('SAVE_ERROR', formatError(error));
-      } finally {
-        saveInProgress.current = false;
-      }
+    const instance = createSaveCoordinator({
+      current: () => currentWorld.current,
+      version: (value) => value.time.tick,
+      snapshot: cloneWorldForSave,
+      save: (value) => saveWorld(worldId, value),
+      changed: (phase, error) => {
+        const statuses: Record<typeof phase, ConnectionStatus> = {
+          saved: 'SAVED', saving: 'SAVING', failed: 'SAVE_ERROR', conflict: 'SAVE_CONFLICT', 'paused-saved': 'PAUSED_SAVED',
+        };
+        onSaveStatusChange(statuses[phase], error ? formatError(error) : undefined);
+      },
+    });
+    coordinator.current = instance;
+    saveActionsRef.current = instance;
+    const intervalId = window.setInterval(() => { if (!document.hidden) instance.request(); }, SAVE_INTERVAL_MILLISECONDS);
+    const onBeforeUnload = (event: BeforeUnloadEvent) => {
+      if (instance.isPaused()) event.preventDefault();
     };
-
-    const intervalId = window.setInterval(save, SAVE_INTERVAL_MILLISECONDS);
-    return () => window.clearInterval(intervalId);
-  }, [onSaveStatusChange, worldId]);
+    window.addEventListener('beforeunload', onBeforeUnload);
+    return () => { window.clearInterval(intervalId); window.removeEventListener('beforeunload', onBeforeUnload); instance.dispose(); coordinator.current = null; saveActionsRef.current = null; };
+  }, [onSaveStatusChange, saveActionsRef, worldId]);
 
   return (
     <>
@@ -176,6 +175,7 @@ export default function World() {
   const [connectionStatus, setConnectionStatus] =
     useState<ConnectionStatus>('CONNECTING');
   const [connectionError, setConnectionError] = useState<string>();
+  const saveActionsRef = useRef<{ retry: () => void; resume: () => boolean } | null>(null);
 
   useEffect(() => {
     if (experiment) return;
@@ -273,6 +273,7 @@ export default function World() {
             initialWorld={loadedWorld.state} replay={loadedWorld.replay} mode={mode}
             worldId={loadedWorld.id} focusTree={focusTree}
             onSaveStatusChange={handleSaveStatusChange}
+            saveActionsRef={saveActionsRef}
             observer={loadedWorld.observer} selection={selection}
             onHover={hoverCreature} onSelect={selectCreature} onPin={pinInspector} onClose={closeInspector}
             onEnter={cancelHoverClose} onLeave={leaveInspector}
@@ -281,7 +282,8 @@ export default function World() {
       )}
       {loadedWorld ? (
         <ObservationHud seed={loadedWorld.replay?.seed} mode={mode} onMode={setMode}
-          observer={loadedWorld.observer} status={connectionStatus} errorMessage={connectionError} onSelect={selectKey} onFocusTree={focusOnTree} />
+          observer={loadedWorld.observer} status={connectionStatus} errorMessage={connectionError} onSelect={selectKey} onFocusTree={focusOnTree}
+          onRetrySave={() => saveActionsRef.current?.retry()} onResumeWorld={() => saveActionsRef.current?.resume()} />
       ) : (
         <aside className="observation-hud" aria-label="箱庭の接続">
           <ConnectionOverlay status={connectionStatus} errorMessage={connectionError} />

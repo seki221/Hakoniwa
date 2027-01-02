@@ -58,11 +58,13 @@ type ObservationHudProps = PlaybackProps & {
   observer: WorldObserver;
   status: ConnectionStatus;
   errorMessage?: string;
+  onRetrySave?: () => void;
+  onResumeWorld?: () => void;
   onSelect: (key: string) => void;
   onFocusTree: (tree: Tree) => void;
 };
 
-export default function ObservationHud({ observer, status, errorMessage, onSelect, onFocusTree, ...playback }: ObservationHudProps) {
+export default function ObservationHud({ observer, status, errorMessage, onRetrySave, onResumeWorld, onSelect, onFocusTree, ...playback }: ObservationHudProps) {
   const [isOpen, setIsOpen] = useState(true);
   const contentId = useId();
   const { world, creatures, events, plantControl, generations } = useSyncExternalStore(observer.subscribe, observer.getSnapshot);
@@ -87,6 +89,9 @@ export default function ObservationHud({ observer, status, errorMessage, onSelec
           </svg>
         </button>
       </div>
+      {!isOpen && !ecology && (status === 'SAVE_ERROR' || status === 'SAVE_CONFLICT' || status === 'PAUSED_SAVED') && (
+        <ConnectionOverlay status={status} errorMessage={errorMessage} onRetry={onRetrySave} onResume={onResumeWorld} />
+      )}
       <div id={contentId} hidden={!isOpen}>
       <div className="observation-hud__time">{formatWorldTime(world.time)}</div>
       <div className="observation-hud__summary">
@@ -115,7 +120,7 @@ export default function ObservationHud({ observer, status, errorMessage, onSelec
         </div>
       ) : (
         <>
-          <ConnectionOverlay status={status} errorMessage={errorMessage} />
+          <ConnectionOverlay status={status} errorMessage={errorMessage} onRetry={onRetrySave} onResume={onResumeWorld} />
           <p className="observation-note">ここでは食べられた草が同じ場所に生え直します。実験世界では種から育ちます。</p>
           <a className="observation-world-link" href="?world=plant-experiment">植物の実験世界を開く（保存なし）</a>
         </>
