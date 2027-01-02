@@ -12,8 +12,9 @@ import { updateGroundWetness } from './scene/groundWetness';
 import DistantTerrain from './components/DistantTerrain';
 import ObservationCamera from './components/ObservationCamera';
 import { ensureAnonymousSession } from './lib/auth';
-import { cloneWorldForSave, loadOrCreateWorld, saveWorld } from './lib/worldPersistence';
+import { cloneWorldForSave, loadOrCreateWorld, saveWorldWithHistory } from './lib/worldPersistence';
 import { createSaveCoordinator } from './lib/saveCoordinator';
+import { collectCreatureHistory, type CreatureHistoryChange } from './simulation/creatureHistory';
 import { createInitialWorld, createPlantExperiment } from './simulation/createInitialWorld';
 import { createPlantReplay, REPLAY_STEP_SECONDS, type PlantReplay, type ReplayMode } from './simulation/plantReplay';
 import { stepPlantComparison, stepWorld } from './simulation/stepWorld';
@@ -26,6 +27,7 @@ import CreatureInspector, { CreatureInspectorPanel } from './components/Creature
 import { createWorldObserver, type InspectionSelection, type WorldObserver } from './simulation/observation';
 
 const SAVE_INTERVAL_MILLISECONDS = 30_000;
+type HistorySave = { world: WorldState; changes: CreatureHistoryChange[] };
 
 type WorldSceneProps = {
   initialWorld: WorldState;
@@ -55,7 +57,8 @@ function WorldScene({
   const currentWorld = useRef(initialWorld);
   const [initialControl] = useState(() => initialWorld.plantEcology ? { ...initialWorld, creatures: [] } : null);
   const plantControl = useRef<WorldState | null>(initialControl);
-  const coordinator = useRef<ReturnType<typeof createSaveCoordinator<WorldState>> | null>(null);
+  const coordinator = useRef<ReturnType<typeof createSaveCoordinator<HistorySave>> | null>(null);
+  const pendingHistory = useRef<CreatureHistoryChange[]>([]);
   const distantTerrain = useRef<Mesh>(null);
   const groundWetness = useRef(0);
   const accumulated = useRef(0);
@@ -63,7 +66,7 @@ function WorldScene({
   const pendingRender = useRef(false);
 
   useFrame((_, delta) => {
-    if (document.hidden || coordinator.current?.isPaused()) return;
+    if (document.hidden || (worldId !== null && !coordinator.current) || coordinator.current?.isPaused()) return;
     const fastForward = !!replay && typeof mode === 'number';
     if (replay) {
       if (mode === 'pause' || (fastForward && currentWorld.current.time.tick >= mode)) {
@@ -97,8 +100,12 @@ function WorldScene({
         groundWetness.current, previous.weather, dt * previous.time.speed,
       );
       currentWorld.current = next;
-      if (worldId !== null && (deaths.length > 0 || (next.populationTotals?.births ?? 0) !== (previous.populationTotals?.births ?? 0))) {
-        coordinator.current?.request();
+      if (worldId !== null) {
+        const changes = collectCreatureHistory(previous, next, deaths);
+        if (changes.length) {
+          pendingHistory.current.push(...changes);
+          coordinator.current?.request();
+        }
       }
       more = fastForward && next.time.tick < mode && performance.now() < deadline;
       observer.record(next, deaths, plantControl.current?.plantEcology, replay ? (more ? 'batch' : 'end') : undefined);
@@ -117,11 +124,16 @@ function WorldScene({
 
   useEffect(() => {
     if (worldId === null) return;
+    let savedTick = currentWorld.current.time.tick;
     const instance = createSaveCoordinator({
-      current: () => currentWorld.current,
-      version: (value) => value.time.tick,
-      snapshot: cloneWorldForSave,
-      save: (value) => saveWorld(worldId, value),
+      current: () => ({ world: currentWorld.current, changes: pendingHistory.current }),
+      version: (value) => value.world.time.tick,
+      snapshot: (value) => ({ world: cloneWorldForSave(value.world), changes: structuredClone(value.changes) }),
+      save: async (value) => {
+        await saveWorldWithHistory(worldId, savedTick, value.world, value.changes);
+        savedTick = value.world.time.tick;
+        pendingHistory.current.splice(0, value.changes.length);
+      },
       changed: (phase, error) => {
         const statuses: Record<typeof phase, ConnectionStatus> = {
           saved: 'SAVED', saving: 'SAVING', failed: 'SAVE_ERROR', conflict: 'SAVE_CONFLICT', 'paused-saved': 'PAUSED_SAVED',

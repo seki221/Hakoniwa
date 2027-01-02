@@ -77,6 +77,8 @@ try {
   const stored = JSON.parse(JSON.stringify(fixture));
   let savedSnapshots = [{ id: 1, tick: stored.time.tick, state: stored }];
   let failSave = false;
+  let historyEnabled = false;
+  const historyRequests = [];
   await page.addInitScript(() => {
     const interval = window.setInterval.bind(window);
     window.setInterval = (handler, timeout, ...args) => interval(handler, timeout === 30_000 ? 1_000 : timeout, ...args);
@@ -91,7 +93,20 @@ try {
       requests.push({ method: request.method(), path: url.pathname });
       let result = null;
       if (url.pathname === '/auth/v1/signup') result = { access_token: jwt, token_type: 'bearer', expires_in: 3600, refresh_token: 'test-refresh', user };
-      else if (url.pathname === '/rest/v1/worlds') result = { id: 1 };
+      else if (url.pathname === '/rest/v1/worlds') result = { id: 1, history_enabled: historyEnabled };
+      else if (url.pathname === '/rest/v1/rpc/begin_creature_history') {
+        const input = request.postDataJSON();
+        savedSnapshots[0].state = { ...savedSnapshots[0].state, nextCreatureNumber: input.p_next_number };
+        historyEnabled = true;
+        result = savedSnapshots[0].state;
+      }
+      else if (url.pathname === '/rest/v1/rpc/save_world_history') {
+        const input = request.postDataJSON();
+        historyRequests.push({ input, failed: failSave });
+        if (failSave) return route.fulfill({ status: 403, contentType: 'application/json', body: JSON.stringify({ code: '42501', message: '保存権限の検証用エラー' }) });
+        savedSnapshots.push({ id: input.p_state.time.tick + 10, tick: input.p_state.time.tick, state: input.p_state });
+        result = null;
+      }
       else if (url.pathname === '/rest/v1/world_snapshots') {
         if (request.method() === 'POST') {
           if (failSave) return route.fulfill({ status: 403, contentType: 'application/json', body: JSON.stringify({ code: '42501', message: '保存権限の検証用エラー' }) });
@@ -188,6 +203,10 @@ try {
   await page.waitForFunction(() => document.querySelector('.connection-overlay__label').textContent === '保存しました · 一時停止中');
   await page.getByRole('button', { name: '世界を再開' }).click();
   await page.waitForFunction(() => document.querySelector('.connection-overlay__label').textContent === '保存しました');
+  assert.ok(historyRequests.some(({ input }) => input.p_changes.some((change) => change.kind === 'death')), 'death is included in a history save');
+  const failedIndex = historyRequests.findIndex(({ failed }) => failed);
+  assert.ok(failedIndex >= 0);
+  assert.deepEqual(historyRequests[failedIndex + 1].input, historyRequests[failedIndex].input, 'retry resends the exact failed transaction');
   assert.deepEqual(errors, [], 'no browser runtime errors');
   assert.ok(requests.some((request) => request.path.endsWith('/world_snapshots')), 'fixture went through snapshot deserialization');
   console.log(JSON.stringify({ result: 'PASS', checks: ['observation lifecycle and ID reuse', 'bounded history', 'hover and leave', 'popup avoids HUD', 'click to pin', 'popup and roster scrolling', 'Escape', 'death history', '390px layout', 'save success', 'save error with code', 'retry recovery', 'no runtime errors'], artifacts, mockedApiRequests: requests.length }));

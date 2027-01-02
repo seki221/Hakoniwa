@@ -14,6 +14,8 @@ export type CreatureHistoryRecord = {
   birthTime: WorldTime | null;
   parentIds: string[] | null;
   legacyParentIds: string[];
+  /** Snapshot at registration, serialized immediately so later movement cannot change it. */
+  creature: unknown;
 };
 
 export type CreatureHistoryChange =
@@ -36,6 +38,7 @@ function record(creature: CreatureState, recordedFrom: 'existing' | 'birth', tim
     recordedFrom, birthTime: time ? { ...time } : null,
     parentIds: recordedFrom === 'birth' ? [...creature.parentIds] : null,
     legacyParentIds: recordedFrom === 'existing' ? [...creature.parentIds] : [],
+    creature: JSON.parse(JSON.stringify(creature)) as unknown,
   };
 }
 

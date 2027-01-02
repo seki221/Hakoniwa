@@ -49,3 +49,26 @@ assert.equal(controller.isPaused(), false);
 assert.equal(phases.at(-1), 'saved');
 console.log('PASS: failure, exact retry, in-flight changes, manual resume');
 
+
+let scene = { tick: 10, events: [] };
+let journal = [];
+let finishFirst;
+const batches = [];
+const journalCoordinator = createSaveCoordinator({
+  current: () => ({ world: scene, events: journal }),
+  version: ({ world }) => world.tick,
+  snapshot: (value) => structuredClone(value),
+  changed: () => {},
+  save: async (value) => {
+    batches.push(value);
+    if (batches.length === 1) await new Promise((resolve) => { finishFirst = resolve; });
+    journal.splice(0, value.events.length);
+  },
+});
+scene = { tick: 11 }; journal.push({ kind: 'birth', id: 'a' }); journalCoordinator.request();
+scene = { tick: 12 }; journal.push({ kind: 'death', id: 'a' }); journalCoordinator.request();
+finishFirst();
+await turn();
+assert.deepEqual(batches.map((batch) => batch.events.map((event) => event.kind)), [['birth'], ['death']], 'events created during a save are flushed once in order');
+assert.deepEqual(journal, []);
+console.log('PASS: in-flight birth and death batches');

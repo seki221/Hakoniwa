@@ -8,6 +8,7 @@ import { MAX_REST_AREAS, REST_AREA_RADIUS } from '../simulation/systems/restArea
 import { LEGACY_FIELD_LIMIT } from '../simulation/systems/space';
 import { supabase } from './supabase';
 import { WorldSaveConflict } from './errors';
+import { prepareCreatureHistory, type CreatureHistoryChange } from '../simulation/creatureHistory';
 
 const SNAPSHOTS_TO_KEEP = 5;
 
@@ -55,6 +56,31 @@ export type LoadedWorld = {
   worldId: number;
   world: WorldState;
 };
+
+function historyError(error: { message?: string; code?: string }): never {
+  if (error.message?.includes('HISTORY_CONFLICT') || error.message?.includes('HISTORY_CLIENT_TOO_OLD')) {
+    throw new WorldSaveConflict();
+  }
+  throw error;
+}
+
+async function enableCreatureHistory(worldId: number, stored: StoredWorldState, enabled = false): Promise<WorldState> {
+  if (!supabase) throw new Error('Supabaseの接続情報が設定されていません。');
+  const original = deserializeWorld(stored);
+  if (enabled) {
+    if (original.nextCreatureNumber === undefined) throw new Error('個体記録に必要な番号が保存データにありません。');
+    return original;
+  }
+  if (original.nextCreatureNumber !== undefined) throw new Error('個体記録の状態と保存データが一致しません。');
+  const prepared = prepareCreatureHistory(original);
+  const { data, error } = await supabase.rpc('begin_creature_history', {
+    p_world_id: worldId, p_tick: original.time.tick, p_state: stored,
+    p_next_number: prepared.world.nextCreatureNumber,
+  });
+  if (error) historyError(error);
+  if (!isStoredWorld(data)) throw new Error('引き継ぎ後の箱庭の形式が不正です。保存データを確認してください。');
+  return deserializeWorld(data);
+}
 
 const toStoredVector = (vector: THREE.Vector3): StoredVector3 => ({
   x: vector.x,
@@ -273,7 +299,7 @@ const loadOrCreateWorldInternal = async (
 
   const { data: existingWorld, error: worldError } = await supabase
     .from('worlds')
-    .select('id')
+    .select('id,history_enabled')
     .eq('owner_id', user.id)
     .order('created_at', { ascending: true })
     .limit(1)
@@ -309,7 +335,7 @@ const loadOrCreateWorldInternal = async (
 
     worldId = createdWorld.id as number;
     await insertSnapshot(worldId, initialWorld);
-    return { worldId, world: initialWorld };
+    return { worldId, world: await enableCreatureHistory(worldId, serializeWorld(initialWorld)) };
   }
 
   const { data: snapshot, error: snapshotError } = await supabase
@@ -326,12 +352,12 @@ const loadOrCreateWorldInternal = async (
 
   if (snapshot) {
     if (!isStoredWorld(snapshot.state)) throw new Error('保存された箱庭の形式が不正です。データを保護するため初期化せず読み込みを停止しました。');
-    return { worldId, world: deserializeWorld(snapshot.state) };
+    return { worldId, world: await enableCreatureHistory(worldId, snapshot.state, existingWorld?.history_enabled === true) };
   }
 
   const initialWorld = createInitialWorld();
   await insertSnapshot(worldId, initialWorld);
-  return { worldId, world: initialWorld };
+  return { worldId, world: await enableCreatureHistory(worldId, serializeWorld(initialWorld)) };
 };
 
 const pendingLoads = new Map<string, Promise<LoadedWorld>>();
@@ -418,3 +444,12 @@ const saveWorldInternal = async (
 
 export const saveWorld = (worldId: number, world: WorldState): Promise<void> =>
   withWorldLock(`save:${worldId}`, () => saveWorldInternal(worldId, world));
+
+export const saveWorldWithHistory = (worldId: number, expectedTick: number, world: WorldState, changes: CreatureHistoryChange[]): Promise<void> =>
+  withWorldLock(`save:${worldId}`, async () => {
+    if (!supabase) throw new Error('Supabaseの接続情報が設定されていません。');
+    const { error } = await supabase.rpc('save_world_history', {
+      p_world_id: worldId, p_expected_tick: expectedTick, p_state: serializeWorld(world), p_changes: changes,
+    });
+    if (error) historyError(error);
+  });

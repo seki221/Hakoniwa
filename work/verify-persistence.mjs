@@ -12,7 +12,7 @@ const bundle = await rolldown({
     resolveId(id) { if (id === 'test-entry') return '\0test-entry'; },
     load(id) {
       if (id === '\0test-entry') return `
-        export { saveWorld, loadOrCreateWorld } from '${root}/src/lib/worldPersistence.ts';
+        export { saveWorld, saveWorldWithHistory, loadOrCreateWorld } from '${root}/src/lib/worldPersistence.ts';
         export { createInitialWorld } from '${root}/src/simulation/createInitialWorld.ts';
         export { stepWorld } from '${root}/src/simulation/stepWorld.ts';
         export { ensureAnonymousSession } from '${root}/src/lib/auth.ts';
@@ -34,6 +34,7 @@ let snapshots = [];
 let sequence = 0;
 let failInsert = false;
 let signups = 0;
+let historyEnabled = false;
 const response = (data, status = 200) => new Response(JSON.stringify(data), {
   status, headers: { 'Content-Type': 'application/json' },
 });
@@ -50,7 +51,25 @@ globalThis.persistenceTestFetch = async (input, init) => {
     return response({ access_token: token, token_type: 'bearer', expires_in: 3600, refresh_token: 'test', user });
   }
   if (table === 'logout') return new Response(null, { status: 204 });
-  if (table === 'worlds') return response([{ id: 7 }]);
+  if (table === 'worlds') return response([{ id: 7, history_enabled: historyEnabled }]);
+  if (table === 'begin_creature_history') {
+    const input = await request.json();
+    const snapshot = snapshots.find((entry) => entry.tick === input.p_tick);
+    assert.ok(snapshot, 'migration uses an existing snapshot');
+    snapshot.state = { ...snapshot.state, nextCreatureNumber: input.p_next_number };
+    historyEnabled = true;
+    return response(snapshot.state);
+  }
+  if (table === 'save_world_history') {
+    if (failInsert) return response({ code: '42501', message: 'permission denied' }, 403);
+    const input = await request.json();
+    const latest = [...snapshots].sort((a, b) => b.tick - a.tick)[0];
+    if (latest?.tick === input.p_state.time.tick && JSON.stringify(latest.state) === JSON.stringify(input.p_state)
+      && JSON.stringify(latest.history_changes) === JSON.stringify(input.p_changes)) return response(null);
+    if (!latest || latest.tick !== input.p_expected_tick) return response({ code: 'P0001', message: 'HISTORY_CONFLICT' }, 400);
+    snapshots.push({ id: ++sequence, tick: input.p_state.time.tick, state: input.p_state, history_changes: input.p_changes });
+    return response(null);
+  }
   assert.equal(table, 'world_snapshots');
   if (request.method === 'POST') {
     if (failInsert) return response({ code: '42501', message: 'permission denied' }, 403);
@@ -77,7 +96,7 @@ globalThis.persistenceTestFetch = async (input, init) => {
 
 await bundle.write({ file: `${temporary}/test.mjs`, format: 'esm' });
 await bundle.close();
-const { saveWorld, loadOrCreateWorld, createInitialWorld, stepWorld, formatError, WorldSaveConflict, ensureAnonymousSession, testClient } = await import(pathToFileURL(`${temporary}/test.mjs`));
+const { saveWorld, saveWorldWithHistory, loadOrCreateWorld, createInitialWorld, stepWorld, formatError, WorldSaveConflict, ensureAnonymousSession, testClient } = await import(pathToFileURL(`${temporary}/test.mjs`));
 await Promise.all([ensureAnonymousSession(), ensureAnonymousSession()]);
 assert.equal(signups, 1, 'parallel startup creates at most one anonymous session');
 await ensureAnonymousSession();
@@ -148,6 +167,8 @@ assert.equal(loaded.world.creatures[0].familiarWaterSourceId, world.creatures[0]
 assert.equal(loaded.world.creatures[0].mealTimeRemaining, 0.5);
 assert.equal(typeof loaded.world.creatures[0].position.distanceTo, 'function', 'vectors survive round-trip');
 const legacySnapshot = snapshots.find((snapshot) => snapshot.tick === 17).state;
+delete legacySnapshot.nextCreatureNumber;
+historyEnabled = false;
 delete legacySnapshot.fieldLimit;
 delete legacySnapshot.restAreas;
 delete legacySnapshot.resources;
@@ -205,4 +226,14 @@ const before = calls.length;
 await assert.rejects(saveWorld(7, world), (error) => error.code === '42501');
 assert.equal(calls.slice(before).some((call) => call.method === 'PATCH'), false, 'summary is not updated when snapshot fails');
 assert.match(formatError({ code: '23505', message: 'duplicate key' }), /duplicate key.*23505/);
+failInsert = false;
+const historyWorld = { ...world, nextCreatureNumber: 100, time: { ...world.time, tick: 20 } };
+snapshots = [{ id: 200, tick: 19, state: { ...historyWorld, time: { ...historyWorld.time, tick: 19 } } }];
+const changes = [{ kind: 'death', simulationId: 'creature_0', time: historyWorld.time, causes: ['OLD_AGE'] }];
+await saveWorldWithHistory(7, 19, historyWorld, changes);
+await saveWorldWithHistory(7, 19, historyWorld, changes);
+assert.equal(snapshots.length, 2, 'a retried history transaction is not duplicated');
+await assert.rejects(saveWorldWithHistory(7, 19, { ...historyWorld, weather: { ...historyWorld.weather, temperature: 99 } }, changes), WorldSaveConflict);
+failInsert = true;
+await assert.rejects(saveWorldWithHistory(7, 20, { ...historyWorld, time: { ...historyWorld.time, tick: 21 } }, []), (error) => error.code === '42501');
 console.log(JSON.stringify({ result: 'PASS', checks: ['parallel auth', 'existing session reuse', 'logout clears cached user', 'exact retry', 'different-state conflict', 'stale writer', 'five-snapshot retention', 'read round-trip', 'new and legacy field bounds and rest areas', 'invalid-save protection', 'failure ordering', 'structured errors'] }));
