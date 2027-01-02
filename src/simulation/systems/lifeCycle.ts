@@ -162,7 +162,8 @@ export const updateCreatureLifeCycles = (
   fieldLimit: number,
   delta: number,
   experimental = false,
-): { creatures: CreatureState[]; deaths: CreatureDeath[]; births: number } => {
+  nextCreatureNumber?: number,
+): { creatures: CreatureState[]; deaths: CreatureDeath[]; births: number; nextCreatureNumber?: number } => {
   const livingCreatures: CreatureState[] = [];
   const deaths: CreatureDeath[] = [];
   for (const creature of creatures) {
@@ -188,11 +189,12 @@ export const updateCreatureLifeCycles = (
   }
   const pairedCreatures = pairEligibleCreatures(livingCreatures, delta);
   const availableSlots = REPRODUCTION_PROFILE.maxCreatures - pairedCreatures.length;
-  if (availableSlots <= 0) return { creatures: pairedCreatures, deaths, births: 0 };
+  if (availableSlots <= 0) return { creatures: pairedCreatures, deaths, births: 0, nextCreatureNumber };
 
   const usedIds = new Set(creatures.flatMap((creature) => [creature.id, ...creature.parentIds]));
-  let serial = 0;
+  let serial = nextCreatureNumber ?? 0;
   while (usedIds.has(`creature_${serial}`)) serial += 1;
+  if (!Number.isSafeInteger(serial)) throw new Error('個体番号が上限に達しました。');
   const offspring: CreatureState[] = [];
   const byId = new Map(pairedCreatures.map((creature) => [creature.id, creature]));
   for (const creature of pairedCreatures) {
@@ -231,11 +233,13 @@ export const updateCreatureLifeCycles = (
     do {
       serial += 1;
     } while (usedIds.has(`creature_${serial}`));
+    if (!Number.isSafeInteger(serial)) throw new Error('個体番号が上限に達しました。');
     if (experimental) {
       creature.hunger -= BIRTH_ENERGY.mother;
       partner.hunger -= BIRTH_ENERGY.father;
     }
   }
 
-  return { creatures: [...pairedCreatures, ...offspring], deaths, births: offspring.length };
+  return { creatures: [...pairedCreatures, ...offspring], deaths, births: offspring.length,
+    nextCreatureNumber: nextCreatureNumber === undefined ? undefined : serial };
 };

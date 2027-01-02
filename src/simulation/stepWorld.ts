@@ -192,10 +192,11 @@ export const stepWorld = (
   }
 
   next.waterSources = updateWaterSources(world.waterSources, world.waterBasins, creatures, time, weather, delta);
-  const { creatures: living, deaths, births } = updateCreatureLifeCycles(
-    creatures, world.waterBasins, next.waterSources, fieldLimit, delta, experiment,
+  const { creatures: living, deaths, births, nextCreatureNumber } = updateCreatureLifeCycles(
+    creatures, world.waterBasins, next.waterSources, fieldLimit, delta, experiment, world.nextCreatureNumber,
   );
   next.creatures = living;
+  if (nextCreatureNumber !== undefined) next.nextCreatureNumber = nextCreatureNumber;
   if (experiment && sharedPlaces !== 'off') {
     // Sample both animals after movement, independent of their update order.
     const survivors = new Map(living.map(c => [c.id, c]));

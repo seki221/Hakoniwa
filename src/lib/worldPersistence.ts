@@ -100,6 +100,7 @@ const isStoredWorld = (value: unknown): value is StoredWorldState => {
 
   const candidate = value as Partial<StoredWorldState>;
   return Array.isArray(candidate.creatures)
+    && (candidate.nextCreatureNumber === undefined || (Number.isSafeInteger(candidate.nextCreatureNumber) && candidate.nextCreatureNumber >= 0))
     && (candidate.fieldLimit === undefined || (
       Number.isFinite(candidate.fieldLimit) && candidate.fieldLimit > 0 && candidate.fieldLimit <= TERRAIN_SIZE / 2
     ))

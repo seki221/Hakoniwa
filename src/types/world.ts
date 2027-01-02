@@ -13,6 +13,8 @@ export type GroundResource = {
 };
 
 export type WorldState = {
+  /** Next never-used creature number, present after lifetime recording is enabled. */
+  nextCreatureNumber?: number;
   grassPopulation?: GrassPopulation;
   plantEcology?: PlantEcology;
   populationTotals?: {
